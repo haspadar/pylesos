@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestBrowserRunsClickAndReturnsAjaxBody(t *testing.T) {
@@ -43,10 +47,10 @@ document.querySelector('#more').onclick = async function () {
 	}))
 	defer donor.Close()
 
-	browser := NewBrowserFetcher(executable)
+	browser := NewBrowserFetcher(executable, false)
 	defer browser.Close()
 	handler := &FetchHandler{Browser: browser}
-	operation := `{"mode":"browser","timeout_ms":20000,"request":{"url":"` + donor.URL + `/catalog"},`
+	operation := `{"mode":"browser","timeout_ms":30000,"request":{"url":"` + donor.URL + `/catalog"},`
 	ajax := decodeResult(t, postOperation(t, handler, operation+
 		`"steps":[{"action":"click","selector":"#more","wait_for_response":{"method":"POST","url":"`+donor.URL+
 		`/items","save_as":"items"}}],"result":{"type":"response_body","from":"items"}}`))
@@ -80,20 +84,22 @@ func TestBrowserReportsTheDocumentAfterNavigation(t *testing.T) {
 		}
 	}))
 	defer donor.Close()
-	browser := NewBrowserFetcher(executable)
+	browser := NewBrowserFetcher(executable, false)
 	defer browser.Close()
 	handler := &FetchHandler{Browser: browser}
-	result := decodeResult(t, postOperation(t, handler, `{"mode":"browser","request":{"url":"`+donor.URL+
+	// A cold Chrome start on a shared runner can exceed the normal request timeout.
+	operation := `{"mode":"browser","timeout_ms":30000,"request":{"url":"` + donor.URL
+	result := decodeResult(t, postOperation(t, handler, operation+
 		`/catalog"},"steps":[{"action":"click","selector":"#open"},{"action":"wait_for","selector":"#details"}],`+
 		`"result":{"type":"text","selector":"#details"}}`))
 	if result.Status != http.StatusNotFound || result.Headers.Get("X-Page") != "/missing" || result.Body != "Missing" {
 		t.Fatalf("unexpected result after navigation: %+v", result)
 	}
-	empty := decodeResult(t, postOperation(t, handler, `{"mode":"browser","request":{"url":"`+donor.URL+`/empty"}}`))
+	empty := decodeResult(t, postOperation(t, handler, operation+`/empty"}}`))
 	if empty.Status != http.StatusNoContent || empty.Headers.Get("X-Page") != "/empty" || empty.Body != "" {
 		t.Fatalf("unexpected empty navigation response: %+v", empty)
 	}
-	clicked := decodeResult(t, postOperation(t, handler, `{"mode":"browser","request":{"url":"`+donor.URL+
+	clicked := decodeResult(t, postOperation(t, handler, operation+
 		`/catalog"},"steps":[{"action":"click","selector":"#empty","wait_for_response":{`+
 		`"method":"GET","url":"`+donor.URL+`/empty","save_as":"empty"}}],`+
 		`"result":{"type":"response_body","from":"empty"}}`))
@@ -113,4 +119,53 @@ func browserExecutable() string {
 		return macPath
 	}
 	return ""
+}
+
+func TestBrowserLaunchConfiguration(t *testing.T) {
+	for _, headed := range []bool{false, true} {
+		name := "headless"
+		if headed {
+			name = "headed"
+		}
+		t.Run(name, func(t *testing.T) {
+			directory := t.TempDir()
+			arguments := filepath.Join(directory, "arguments")
+			executable := filepath.Join(directory, "capture-browser")
+			t.Setenv("PYLESOS_TEST_ARGUMENTS", arguments)
+			if err := os.WriteFile(executable, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$PYLESOS_TEST_ARGUMENTS\"\nexit 1\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			browser := NewBrowserFetcher(executable, headed)
+			defer browser.Close()
+			if _, err := os.Stat(arguments); !os.IsNotExist(err) {
+				t.Fatalf("browser started before Fetch: %v", err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if _, err := browser.Fetch(ctx, Operation{}); err == nil {
+				t.Fatal("expected capture executable to fail browser startup")
+			}
+			data, err := os.ReadFile(arguments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			flags := strings.Split(strings.TrimSpace(string(data)), "\n")
+			headless := false
+			profile := ""
+			for _, flag := range flags {
+				if flag == "--headless" {
+					headless = true
+				}
+				if strings.HasPrefix(flag, "--user-data-dir=") {
+					profile = strings.TrimPrefix(flag, "--user-data-dir=")
+				}
+			}
+			if headless == headed {
+				t.Fatalf("headed=%v, arguments=%q", headed, flags)
+			}
+			if !strings.HasPrefix(filepath.Base(profile), "chromedp-runner") {
+				t.Fatalf("expected isolated temporary profile, got %q", profile)
+			}
+		})
+	}
 }

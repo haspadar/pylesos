@@ -24,8 +24,11 @@ type BrowserFetcher struct {
 	stop      context.CancelFunc
 }
 
-func NewBrowserFetcher(executable string) *BrowserFetcher {
+func NewBrowserFetcher(executable string, headed bool) *BrowserFetcher {
 	options := append([]chromedp.ExecAllocatorOption(nil), chromedp.DefaultExecAllocatorOptions[:]...)
+	if headed {
+		options = append(options, chromedp.Flag("headless", false))
+	}
 	if executable != "" {
 		options = append(options, chromedp.ExecPath(executable))
 	}
