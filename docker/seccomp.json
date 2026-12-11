@@ -1248,7 +1248,7 @@
 			}
 		},
 		{
-			"comment": "Pylesos: allow Chromium to fork inside its sandbox",
+			"comment": "Sucker: allow Chromium to fork inside its sandbox",
 			"names": ["clone"],
 			"action": "SCMP_ACT_ALLOW",
 			"args": [
@@ -1261,7 +1261,7 @@
 			]
 		},
 		{
-			"comment": "Pylesos: allow Chromium to create a user namespace",
+			"comment": "Sucker: allow Chromium to create a user namespace",
 			"names": ["unshare"],
 			"action": "SCMP_ACT_ALLOW",
 			"args": [
@@ -1274,7 +1274,7 @@
 			]
 		},
 		{
-			"comment": "Pylesos: allow Chromium to confine its sandbox filesystem",
+			"comment": "Sucker: allow Chromium to confine its sandbox filesystem",
 			"names": ["chroot"],
 			"action": "SCMP_ACT_ALLOW"
 		}
