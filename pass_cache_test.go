@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync"
 	"testing"
 )
 
@@ -68,4 +69,54 @@ func TestCachedPassForgetEarnsFreshPass(t *testing.T) {
 	if solver.calls != 2 {
 		t.Fatalf("solver called %d times after forget, want 2", solver.calls)
 	}
+}
+
+func TestCachedPassDeduplicatesConcurrentSolves(t *testing.T) {
+	solver := &blockingSolver{started: make(chan struct{}), release: make(chan struct{}), pass: Pass{Cookie: "cf_clearance=abc", UserAgent: "ua"}}
+	cache := newCachedPass(solver)
+	ctx := context.Background()
+
+	results := make(chan error, 3)
+	for i := 0; i < 3; i++ {
+		go func() {
+			_, err := cache.Solve(ctx, "https://example.com/")
+			results <- err
+		}()
+	}
+	<-solver.started
+	close(solver.release)
+	for i := 0; i < 3; i++ {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if solver.calls() != 1 {
+		t.Fatalf("solver called %d times, want 1 (deduplicated)", solver.calls())
+	}
+}
+
+type blockingSolver struct {
+	mu      sync.Mutex
+	n       int
+	started chan struct{}
+	release chan struct{}
+	pass    Pass
+}
+
+func (s *blockingSolver) Solve(_ context.Context, _ string) (Pass, error) {
+	s.mu.Lock()
+	s.n++
+	first := s.n == 1
+	s.mu.Unlock()
+	if first {
+		close(s.started)
+		<-s.release
+	}
+	return s.pass, nil
+}
+
+func (s *blockingSolver) calls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.n
 }
