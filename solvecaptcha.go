@@ -56,7 +56,7 @@ func (s *solvecaptcha) submit(ctx context.Context, pageURL, siteKey string) (str
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	text, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", err
@@ -77,7 +77,7 @@ func (s *solvecaptcha) poll(ctx context.Context, id string) (string, bool, error
 	if err != nil {
 		return "", false, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	text, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", false, err

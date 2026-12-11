@@ -39,7 +39,7 @@ func (s *flareSolverr) Solve(ctx context.Context, rawURL string) (Pass, error) {
 	if err != nil {
 		return Pass{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return Pass{}, fmt.Errorf("solver answered %d for %s", resp.StatusCode, rawURL)
 	}

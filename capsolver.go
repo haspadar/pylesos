@@ -85,7 +85,7 @@ func (c *capsolver) post(ctx context.Context, path string, payload, out any) err
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("capsolver answered %d", resp.StatusCode)
 	}
