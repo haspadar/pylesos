@@ -117,7 +117,7 @@ type solverConfig struct {
 	backoff  time.Duration
 }
 
-func serve(ctx context.Context, address string, solver solverConfig, headed, allowWildcard bool) error {
+func serve(ctx context.Context, address string, solver solverConfig, headed, allowWildcard bool, hostConcurrency int) error {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return err
@@ -135,7 +135,7 @@ func serve(ctx context.Context, address string, solver solverConfig, headed, all
 	browser := NewBrowserFetcher("", headed)
 	defer browser.Close()
 
-	policy := &hostPolicy{hosts: make(map[string]*hostState)}
+	policy := &hostPolicy{hosts: make(map[string]*hostState), concurrency: hostConcurrency}
 	plainHTTP := &PlainFetcher{Transport: transport}
 	inner := Fetcher(plainHTTP)
 	if solver.baseURL != "" {

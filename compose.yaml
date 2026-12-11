@@ -2,6 +2,7 @@ services:
   sucker:
     build: .
     init: true
+    command: ["serve", "--addr", "0.0.0.0:3030", "--allow-wildcard", "--host-concurrency", "${SUCKER_HOST_CONCURRENCY:-20}"]
     ports:
       - "127.0.0.1:3030:3030"
     shm_size: 256m

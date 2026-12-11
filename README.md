@@ -22,6 +22,12 @@ The image includes headless Chromium. Compose publishes the API at `127.0.0.1:30
 
 If you are upgrading an existing deployment from before the rename, run `docker compose down` from the old checkout before updating or starting Sucker. This frees the published port for the renamed service.
 
+To set an explicit per-host operation limit (20 by default):
+
+```sh
+SUCKER_HOST_CONCURRENCY=8 docker compose up --build -d
+```
+
 ## First request
 
 Fetch example.com over plain HTTP:
@@ -72,6 +78,15 @@ For Compose, use `docker compose logs -f sucker` to follow logs and `docker comp
 ## Run from source
 
 With Go 1.27.5 installed, run `go run . serve`. Install Chrome or Chromium to use browser mode. For a visible browser window during local debugging, run `go run . serve --headed`.
+
+Start with the default limit or an explicit positive integer:
+
+```sh
+go run . serve
+go run . serve --host-concurrency 8
+```
+
+For `docker run`, append `serve --addr 0.0.0.0:3030 --allow-wildcard --host-concurrency 8` after the image name. Zero, negative and non-integer limits fail startup. Slots include operations waiting for their paced start; exhaustion immediately returns service HTTP 503 with an `error` field. The independent single-scenario Chromium limit remains unchanged.
 
 The standalone command `go run . fetch <url>` makes a direct GET and writes the response body to stdout.
 
@@ -187,7 +202,7 @@ Limits: request JSON 1 MiB; response body before base64 encoding or extracted re
 
 ### Host limits and temporary failures
 
-The service shares a per-host operation limit between plain HTTP and Chromium. It allows up to two concurrent operations and spaces operation starts by 250 ms. The limit covers hosts listed in `request` or `requests`. Each chain reserves its listed hosts for the full operation. Redirect targets and browser subresources do not acquire their own host slots.
+The service shares a per-host operation limit between plain HTTP and Chromium. It allows up to 20 concurrent operations by default, configurable with `serve --host-concurrency <positive-integer>`, and spaces operation starts by 250 ms. The limit covers hosts listed in `request` or `requests`. Each chain reserves its listed hosts for the full operation. Redirect targets and browser subresources do not acquire their own host slots.
 
 Plain HTTP retries a single bodyless GET or HEAD once after 250 ms on a temporary network failure or upstream 502, 503, or 504. The same operation deadline applies to both attempts. A response with `Retry-After` or `Cf-Mitigated` is returned immediately. Request chains, browser scenarios, and responses from a different host are never replayed.
 

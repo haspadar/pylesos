@@ -104,6 +104,12 @@ if (file_put_contents('download.bin', $bytes) !== strlen($bytes)) {
 
 The option preserves arbitrary bytes, including invalid UTF-8. It applies to the final plain response, including empty bodies, with a 4 MiB limit before encoding. It is not supported with browser mode or named `results`. HTTP transport decompression still follows Go's normal behavior.
 
+## Parallel file downloads
+
+Run `go run . serve` for the default 20 operations per source host, or `go run . serve --host-concurrency 8` for an explicit limit. With Compose, use `docker compose up --build -d` for the default or `SUCKER_HOST_CONCURRENCY=8 docker compose up --build -d` for an explicit limit.
+
+Clients may send concurrent plain file operations with `body_encoding: "base64"`. Plain and browser share the configured host slots, including operations waiting to start. Starts remain spaced by 250 ms per host; each other host has independent slots and pacing. A full host returns service HTTP 503 with `error`, so check that before decoding the file. Chromium still allows only one active browser scenario. Chains reserve every listed source host for the full operation; redirects and page subresources do not acquire extra slots.
+
 ## Fetch a page behind Cloudflare
 
 For a page behind Cloudflare, add `cloudflare` to a plain request. Sucker earns the pass through its FlareSolverr service and applies it as `Cookie` and `User-Agent` headers:

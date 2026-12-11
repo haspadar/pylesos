@@ -8,11 +8,11 @@ import (
 )
 
 const (
-	hostConcurrency = 2
-	hostInterval    = 250 * time.Millisecond
-	breakerFailures = 3
-	breakerCooldown = 30 * time.Second
-	maxTrackedHosts = 1024
+	defaultHostConcurrency = 20
+	hostInterval           = 250 * time.Millisecond
+	breakerFailures        = 3
+	breakerCooldown        = 30 * time.Second
+	maxTrackedHosts        = 1024
 )
 
 var (
@@ -31,8 +31,9 @@ type hostState struct {
 }
 
 type hostPolicy struct {
-	mu    sync.Mutex
-	hosts map[string]*hostState
+	mu          sync.Mutex
+	hosts       map[string]*hostState
+	concurrency int
 }
 
 type hostLease struct {
@@ -47,6 +48,13 @@ const (
 	upstreamAnswered
 	upstreamFailed
 )
+
+func (p *hostPolicy) limit() int {
+	if p.concurrency == 0 {
+		return defaultHostConcurrency
+	}
+	return p.concurrency
+}
 
 func (p *hostPolicy) acquire(hosts map[string]struct{}, now time.Time) (hostLease, error) {
 	p.mu.Lock()
@@ -120,7 +128,7 @@ func (p *hostPolicy) check(hosts map[string]struct{}, now time.Time) error {
 		if state.probing || now.Before(state.openUntil) {
 			return errCircuitOpen
 		}
-		if state.active >= hostConcurrency {
+		if state.active >= p.limit() {
 			return errHostBusy
 		}
 	}
