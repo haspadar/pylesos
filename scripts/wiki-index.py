@@ -21,7 +21,10 @@ def render() -> dict[str, str]:
         relative = path.relative_to(WIKI).as_posix()
         if relative.startswith(("index/", "raw/")):
             continue
-        pages[relative] = lint.parse_frontmatter(path.read_text())
+        data = lint.parse_frontmatter(path.read_text())
+        if not isinstance(data.get("capabilities"), list):
+            raise ValueError(f"{path.relative_to(ROOT)}: capabilities должен быть списком")
+        pages[relative] = data
     verified = max((str(data.get("verified", "")) for data in pages.values()), default="")
     if not verified:
         raise ValueError("Нет проверенных страниц для индекса")
@@ -53,6 +56,8 @@ def render() -> dict[str, str]:
     archived = sorted((changes / "archive").iterdir()) if (changes / "archive").is_dir() else []
     for path, state in [(x, "в работе") for x in active] + [(x, "в архиве") for x in archived if x.is_dir()]:
         proposal = path / "proposal.md"
+        if not proposal.is_file():
+            raise ValueError(f"{proposal.relative_to(ROOT)}: отсутствует предложение")
         lines.append(f"| {path.name} | {state} | [proposal](../../{proposal.relative_to(ROOT)}) |")
     output["changes.md"] = "\n".join(lines) + "\n"
     return output
@@ -62,7 +67,11 @@ def main() -> int:
     if sys.argv[1:] not in ([], ["--check"]):
         print("Допустим только аргумент --check", file=sys.stderr)
         return 2
-    expected = render()
+    try:
+        expected = render()
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
     index = WIKI / "index"
     actual = {path.relative_to(index).as_posix(): path.read_text()
               for path in index.rglob("*") if path.is_file()} if index.is_dir() else {}
