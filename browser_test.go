@@ -1,0 +1,116 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"testing"
+)
+
+func TestBrowserRunsClickAndReturnsAjaxBody(t *testing.T) {
+	executable := browserExecutable()
+	if executable == "" {
+		t.Skip("Chromium executable unavailable")
+	}
+	donor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/catalog" && r.Method == http.MethodGet:
+			if _, err := r.Cookie("catalog"); err == nil {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<!doctype html><button id="more">More</button><script>
+document.querySelector('#more').onclick = async function () {
+  const response = await fetch('/items', {method: 'POST'});
+  const data = await response.json();
+  const result = document.createElement('p');
+  result.id = 'details';
+  result.textContent = data.label;
+  document.body.append(result);
+};
+</script>`)
+		case r.URL.Path == "/items" && r.Method == http.MethodPost:
+			http.SetCookie(w, &http.Cookie{Name: "catalog", Value: "seen", Path: "/"})
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"label":"Second page"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer donor.Close()
+
+	browser := NewBrowserFetcher(executable)
+	defer browser.Close()
+	handler := &FetchHandler{Browser: browser}
+	operation := `{"mode":"browser","timeout_ms":20000,"request":{"url":"` + donor.URL + `/catalog"},`
+	ajax := decodeResult(t, postOperation(t, handler, operation+
+		`"steps":[{"action":"click","selector":"#more","wait_for_response":{"method":"POST","url":"`+donor.URL+
+		`/items","save_as":"items"}}],"result":{"type":"response_body","from":"items"}}`))
+	if ajax.Status != http.StatusCreated || ajax.Body != `{"label":"Second page"}` {
+		t.Fatalf("unexpected AJAX result: %+v", ajax)
+	}
+	text := decodeResult(t, postOperation(t, handler, operation+
+		`"steps":[{"action":"click","selector":"#more"},{"action":"wait_for","selector":"#details"}],`+
+		`"result":{"type":"text","selector":"#details"}}`))
+	if text.Status != http.StatusOK || text.Body != "Second page" {
+		t.Fatalf("unexpected text result in new browser context: %+v", text)
+	}
+}
+
+func TestBrowserReportsTheDocumentAfterNavigation(t *testing.T) {
+	executable := browserExecutable()
+	if executable == "" {
+		t.Skip("Chromium executable unavailable")
+	}
+	donor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Page", r.URL.Path)
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/catalog":
+			_, _ = io.WriteString(w, `<a id="open" href="/missing">Open item</a><a id="empty" href="/empty">Empty</a>`)
+		case "/missing":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `<p id="details">Missing</p>`)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer donor.Close()
+	browser := NewBrowserFetcher(executable)
+	defer browser.Close()
+	handler := &FetchHandler{Browser: browser}
+	result := decodeResult(t, postOperation(t, handler, `{"mode":"browser","request":{"url":"`+donor.URL+
+		`/catalog"},"steps":[{"action":"click","selector":"#open"},{"action":"wait_for","selector":"#details"}],`+
+		`"result":{"type":"text","selector":"#details"}}`))
+	if result.Status != http.StatusNotFound || result.Headers.Get("X-Page") != "/missing" || result.Body != "Missing" {
+		t.Fatalf("unexpected result after navigation: %+v", result)
+	}
+	empty := decodeResult(t, postOperation(t, handler, `{"mode":"browser","request":{"url":"`+donor.URL+`/empty"}}`))
+	if empty.Status != http.StatusNoContent || empty.Headers.Get("X-Page") != "/empty" || empty.Body != "" {
+		t.Fatalf("unexpected empty navigation response: %+v", empty)
+	}
+	clicked := decodeResult(t, postOperation(t, handler, `{"mode":"browser","request":{"url":"`+donor.URL+
+		`/catalog"},"steps":[{"action":"click","selector":"#empty","wait_for_response":{`+
+		`"method":"GET","url":"`+donor.URL+`/empty","save_as":"empty"}}],`+
+		`"result":{"type":"response_body","from":"empty"}}`))
+	if clicked.Status != http.StatusNoContent || clicked.Headers.Get("X-Page") != "/empty" || clicked.Body != "" {
+		t.Fatalf("unexpected empty response after click: %+v", clicked)
+	}
+}
+
+func browserExecutable() string {
+	for _, name := range []string{"google-chrome", "chromium", "chromium-browser"} {
+		if path, err := exec.LookPath(name); err == nil {
+			return path
+		}
+	}
+	const macPath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+	if _, err := os.Stat(macPath); err == nil {
+		return macPath
+	}
+	return ""
+}
