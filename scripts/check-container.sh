@@ -3,7 +3,7 @@ set -euo pipefail
 
 fixture=$(mktemp -d)
 fixture_pid=
-project="pylesos-check-$$"
+project="sucker-check-$$"
 compose=(docker compose -p "$project" -f compose.yaml -f "$fixture/compose.yaml")
 cleanup() {
     local status=$?
@@ -26,7 +26,7 @@ fixture_pid=$!
 image=$(docker compose config --images)
 cat > "$fixture/compose.yaml" <<YAML
 services:
-  pylesos:
+  sucker:
     image: $image
     ports: !override
       - "127.0.0.1::3030"
@@ -40,7 +40,7 @@ YAML
 fi
 
 "${compose[@]}" up -d --no-build --pull never
-api="http://$("${compose[@]}" port pylesos 3030)/fetch"
+api="http://$("${compose[@]}" port sucker 3030)/fetch"
 url=http://host.docker.internal:3031/
 curl --retry 10 --retry-connrefused --retry-delay 1 --max-time 10 -sS -o /dev/null "$api"
 curl --fail-with-body --max-time 15 -sS "$api" -H 'Content-Type: application/json' \

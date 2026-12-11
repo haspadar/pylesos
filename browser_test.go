@@ -113,7 +113,7 @@ func browserExecutable(t *testing.T) string {
 	if _, err := os.Stat(macPath); err == nil {
 		return macPath
 	}
-	if os.Getenv("PYLESOS_REQUIRE_CHROME") == "1" {
+	if os.Getenv("SUCKER_REQUIRE_CHROME") == "1" {
 		t.Fatal("Chromium executable required but unavailable")
 	}
 	t.Skip("Chromium executable unavailable")
@@ -130,8 +130,8 @@ func TestBrowserLaunchConfiguration(t *testing.T) {
 			directory := t.TempDir()
 			arguments := filepath.Join(directory, "arguments")
 			executable := filepath.Join(directory, "capture-browser")
-			t.Setenv("PYLESOS_TEST_ARGUMENTS", arguments)
-			if err := os.WriteFile(executable, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$PYLESOS_TEST_ARGUMENTS\"\nexit 1\n"), 0o700); err != nil {
+			t.Setenv("SUCKER_TEST_ARGUMENTS", arguments)
+			if err := os.WriteFile(executable, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$SUCKER_TEST_ARGUMENTS\"\nexit 1\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			browser := NewBrowserFetcher(executable, headed)

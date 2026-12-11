@@ -1,4 +1,4 @@
-module github.com/haspadar/pylesos
+module github.com/haspadar/sucker
 
 go 1.27.5
 

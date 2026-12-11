@@ -24,7 +24,7 @@ fi
 
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
-go build -mod=readonly -o "$build/pylesos" .
+go build -mod=readonly -o "$build/sucker" .
 
 "$GOLANGCI_LINT" run ./...
 mkdir -p .coverage
