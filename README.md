@@ -4,6 +4,10 @@ Sucker is a self-hosted HTTP API for fetching pages, chaining HTTP requests with
 
 Use `plain` for HTTP requests and `browser` when you need JavaScript, page interaction, selected text, or a captured AJAX response.
 
+## Start here for agents
+
+Read [SCENARIOS.md](SCENARIOS.md) before building a request or integrating Sucker. It shows how to select JSON fields, run browser clicks and waits, capture AJAX responses, set request headers, and download binary files.
+
 ## Quick start with Docker
 
 With Docker Engine 28 or newer and Docker Compose v2, clone and start the service:
