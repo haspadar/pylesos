@@ -19,6 +19,9 @@ capabilities: [project-documentation]
 3. Проверить поведение, сверить связанные страницы и архивировать change в том же PR
 4. Пересобрать индекс и проверить документацию
 
+Для вызова `openspec` напрямую установите [CLI OpenSpec](https://github.com/Fission-AI/OpenSpec#installation).
+Команды Make сами запускают закреплённую версию через npm.
+
 ```sh
 openspec new change describe-change
 openspec validate describe-change --strict
