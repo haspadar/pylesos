@@ -163,6 +163,8 @@ Coverage reports are written to `.coverage/coverage.out` and `.coverage/coverage
 
 The container CI job runs Hadolint, validates Compose, builds the image, and exercises both transports against a local fixture. To lint locally, run `hadolint Dockerfile` and `docker compose config --quiet`.
 
+CI also checks reachable Go vulnerabilities with `govulncheck` and scans new commits for secrets with Gitleaks. Trivy scans the built image and uploads a `trivy` artifact for high and critical vulnerabilities. Trivy findings are report-only while the baseline is reviewed.
+
 ## Architecture
 
 `FetchHandler` validates each operation and applies its deadline. The `Fetcher` interface connects it to the plain HTTP and Chromium implementations. Contract tests use a fake fetcher; browser integration tests exercise Chromium. The components currently live in one Go package.

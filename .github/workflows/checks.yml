@@ -27,6 +27,13 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - name: Проверить уязвимости в Go
+        env:
+          # renovate: datasource=go depName=golang.org/x/vuln
+          GOVULNCHECK_VERSION: "v1.1.4"
+        run: |
+          GOBIN="$RUNNER_TEMP/go-tools" go install "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION"
+          "$RUNNER_TEMP/go-tools/govulncheck" ./...
       - name: Проверить код
         env:
           PYLESOS_REQUIRE_CHROME: "1"
@@ -60,3 +67,43 @@ jobs:
         run: docker build --pull --check . && docker compose build --pull
       - name: Проверить HTTP и Chromium
         run: bash scripts/check-container.sh
+
+      - name: Проверить уязвимости собранного образа
+        env:
+          # renovate: datasource=docker depName=aquasec/trivy
+          TRIVY_IMAGE: "aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+        run: |
+          scan=$(mktemp -d "$RUNNER_TEMP/trivy.XXXXXX")
+          trap 'rm -rf "$scan"' EXIT
+          docker image save --output "$scan/pylesos-image.tar" "$(docker compose config --images)"
+          docker run --rm --volume "$scan:/scan" "$TRIVY_IMAGE" image \
+            --input /scan/pylesos-image.tar --scanners vuln --severity HIGH,CRITICAL \
+            --exit-code 0 --format json --output /scan/trivy.json
+          jq -e 'any(.Results[]; .Class == "os-pkgs" and .Type == "debian")
+            and any(.Results[]; .Type == "gobinary" and .Target == "usr/bin/pylesos")' "$scan/trivy.json"
+          jq -r '[.Results[].Vulnerabilities[]?] | group_by(.Severity)
+            | .[] | "\(.[0].Severity): \(length)"' "$scan/trivy.json"
+          cp "$scan/trivy.json" "$RUNNER_TEMP/trivy.json"
+      - name: Сохранить отчёт Trivy
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: trivy
+          path: ${{ runner.temp }}/trivy.json
+          if-no-files-found: error
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Получить историю коммитов
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Проверить коммиты на секреты
+        env:
+          # renovate: datasource=docker depName=ghcr.io/gitleaks/gitleaks
+          GITLEAKS_IMAGE: "ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/check-secrets.sh
