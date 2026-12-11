@@ -117,14 +117,27 @@ func browse(ctx context.Context, operation Operation) (Result, error) {
 		return readPage(ctx, result, ResultSelection{})
 	}
 
-	selected, err := runBrowserSteps(ctx, operation.Steps, operation.Result.From)
-	if err != nil {
+	selection := operation.singleResult()
+	sources := make(map[string]Result)
+	if selection.From != "" {
+		sources[selection.From] = Result{}
+	}
+	for _, named := range operation.Results {
+		if named.From != "" {
+			sources[named.From] = Result{}
+		}
+	}
+	if err := runBrowserSteps(ctx, operation.Steps, sources); err != nil {
 		return Result{}, err
 	}
-	if operation.Result.Type == "response_body" {
-		return selected, nil
+	if selection.Type == "response_body" {
+		return sources[selection.From], nil
 	}
-	return readPage(ctx, document.latest(result), operation.Result)
+	result = document.latest(result)
+	if operation.Results != nil {
+		return readNamedResults(ctx, result, operation.Results, sources)
+	}
+	return readPage(ctx, result, selection)
 }
 
 type documentWatcher struct {
@@ -200,21 +213,28 @@ func enableNetwork(ctx context.Context, headers map[string]string) error {
 	return err
 }
 
-func runBrowserSteps(ctx context.Context, steps []Step, from string) (Result, error) {
-	var selected Result
+func runBrowserSteps(ctx context.Context, steps []Step, sources map[string]Result) error {
+	capturedBytes := 0
 	for index, step := range steps {
-		result, err := runBrowserStep(ctx, step, from)
+		result, err := runBrowserStep(ctx, step, sources)
 		if err != nil {
-			return Result{}, fmt.Errorf("step %d (%s): %w", index+1, step.Action, err)
+			return fmt.Errorf("step %d (%s): %w", index+1, step.Action, err)
 		}
-		if step.WaitForResponse != nil && step.WaitForResponse.SaveAs == from {
-			selected = result
+		if step.WaitForResponse != nil {
+			name := step.WaitForResponse.SaveAs
+			if _, selected := sources[name]; selected {
+				capturedBytes += len(result.Body)
+				if capturedBytes > maxOutput {
+					return fmt.Errorf("captured responses exceed %d bytes", maxOutput)
+				}
+				sources[name] = result
+			}
 		}
 	}
-	return selected, nil
+	return nil
 }
 
-func runBrowserStep(ctx context.Context, step Step, from string) (Result, error) {
+func runBrowserStep(ctx context.Context, step Step, sources map[string]Result) (Result, error) {
 	selector := chromedp.CSS(step.Selector)
 	if step.Action == "wait_for" {
 		return Result{}, chromedp.Do(ctx, chromedp.WaitVisible(selector))
@@ -222,7 +242,8 @@ func runBrowserStep(ctx context.Context, step Step, from string) (Result, error)
 	if step.WaitForResponse == nil {
 		return Result{}, chromedp.Do(ctx, chromedp.Click(selector))
 	}
-	return clickAndWait(ctx, selector, *step.WaitForResponse, step.WaitForResponse.SaveAs == from)
+	_, selected := sources[step.WaitForResponse.SaveAs]
+	return clickAndWait(ctx, selector, *step.WaitForResponse, selected)
 }
 
 func readPage(ctx context.Context, result Result, selection ResultSelection) (Result, error) {

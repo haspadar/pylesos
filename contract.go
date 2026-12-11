@@ -16,15 +16,17 @@ const (
 	maxOutput   = 4 << 20
 	maxRequests = 8
 	maxSteps    = 16
+	maxResults  = 8
 )
 
 type Operation struct {
-	Mode      string          `json:"mode"`
-	Request   *Request        `json:"request,omitempty"`
-	Requests  []Request       `json:"requests,omitempty"`
-	Steps     []Step          `json:"steps,omitempty"`
-	Result    ResultSelection `json:"result,omitempty"`
-	TimeoutMS int             `json:"timeout_ms,omitempty"`
+	Mode      string                     `json:"mode"`
+	Request   *Request                   `json:"request,omitempty"`
+	Requests  []Request                  `json:"requests,omitempty"`
+	Steps     []Step                     `json:"steps,omitempty"`
+	Result    *ResultSelection           `json:"result,omitempty"`
+	Results   map[string]ResultSelection `json:"results,omitempty"`
+	TimeoutMS int                        `json:"timeout_ms,omitempty"`
 }
 type Request struct {
 	Method  string            `json:"method,omitempty"`
@@ -43,14 +45,16 @@ type ResponseMatch struct {
 	SaveAs string `json:"save_as"`
 }
 type ResultSelection struct {
-	Type     string `json:"type,omitempty"`
-	Selector string `json:"selector,omitempty"`
-	From     string `json:"from,omitempty"`
+	Type     string  `json:"type,omitempty"`
+	Selector string  `json:"selector,omitempty"`
+	From     string  `json:"from,omitempty"`
+	Pointer  *string `json:"pointer,omitempty"`
 }
 type Result struct {
-	Status      int         `json:"status"`
-	Headers     http.Header `json:"headers"`
-	Body        string      `json:"body"`
+	Status      int                        `json:"status"`
+	Headers     http.Header                `json:"headers"`
+	Body        string                     `json:"body"`
+	Results     map[string]json.RawMessage `json:"results,omitempty"`
 	upstreamURL string
 }
 type Fetcher interface {
@@ -109,8 +113,8 @@ func (o *Operation) validate() error {
 	}
 	switch o.Mode {
 	case "plain":
-		if len(o.Steps) > 0 || o.Result != (ResultSelection{}) {
-			return fmt.Errorf("plain does not accept steps or result")
+		if len(o.Steps) > 0 || o.Results != nil || (o.Result != nil && *o.Result != (ResultSelection{})) {
+			return fmt.Errorf("plain does not accept steps or result selections")
 		}
 	case "browser":
 		return o.validateBrowser()
@@ -148,18 +152,56 @@ func (o Operation) validateBrowser() error {
 			names[m.SaveAs] = true
 		}
 	}
-	switch o.Result.Type {
+	if o.Results == nil {
+		return o.singleResult().validate(names, false)
+	}
+	if o.Result != nil {
+		return fmt.Errorf("provide result or results, not both")
+	}
+	if len(o.Results) == 0 || len(o.Results) > maxResults {
+		return fmt.Errorf("results must contain 1..%d entries", maxResults)
+	}
+	for name, selection := range o.Results {
+		if name == "" || len(name) > 64 {
+			return fmt.Errorf("invalid result name")
+		}
+		if err := selection.validate(names, true); err != nil {
+			return fmt.Errorf("result %q: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func (o Operation) singleResult() ResultSelection {
+	if o.Result == nil {
+		return ResultSelection{}
+	}
+	return *o.Result
+}
+
+func (s ResultSelection) validate(sources map[string]bool, named bool) error {
+	if s.Type == "" && named {
+		return fmt.Errorf("result type is required")
+	}
+	if s.Type != "json_value" && s.Pointer != nil {
+		return fmt.Errorf("pointer requires json_value")
+	}
+	switch s.Type {
 	case "", "html":
-		if o.Result.Selector != "" || o.Result.From != "" {
+		if s.Selector != "" || s.From != "" {
 			return fmt.Errorf("html does not accept selector or from")
 		}
 	case "text":
-		if o.Result.Selector == "" || len(o.Result.Selector) > 1024 || o.Result.From != "" {
+		if s.Selector == "" || len(s.Selector) > 1024 || s.From != "" {
 			return fmt.Errorf("text requires selector")
 		}
 	case "response_body":
-		if !names[o.Result.From] || o.Result.Selector != "" {
+		if !sources[s.From] || s.Selector != "" {
 			return fmt.Errorf("response_body requires a saved response")
+		}
+	case "json_value":
+		if !named || !sources[s.From] || s.Selector != "" || s.Pointer == nil || !validJSONPointer(*s.Pointer) {
+			return fmt.Errorf("json_value requires a named result, a saved response and a valid pointer")
 		}
 	default:
 		return fmt.Errorf("unknown result type")
