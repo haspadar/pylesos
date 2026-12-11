@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
@@ -203,6 +204,12 @@ func enableNetwork(ctx context.Context, headers map[string]string) error {
 	}
 	extra := make(network.Headers, len(headers))
 	for name, value := range headers {
+		if strings.EqualFold(name, "User-Agent") {
+			if _, err := chromedp.Call(ctx, emulation.SetUserAgentOverride, emulation.SetUserAgentOverrideParams{UserAgent: value}); err != nil {
+				return err
+			}
+			continue
+		}
 		extra[name] = value
 	}
 	_, err = chromedp.Call(ctx, network.SetExtraHTTPHeaders, network.SetExtraHTTPHeadersParams{Headers: extra})
