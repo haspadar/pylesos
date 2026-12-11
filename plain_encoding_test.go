@@ -72,16 +72,17 @@ func TestPlainBase64PreservesResponseBytes(t *testing.T) {
 }
 
 func TestPlainBase64LimitsOriginalBodyBytes(t *testing.T) {
-	for _, size := range []int{maxOutput, maxOutput + 1} {
+	const limit = 37
+	for _, size := range []int{limit, limit + 1} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			body := bytes.Repeat([]byte{0xff}, size)
 			donor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write(body)
 			}))
 			defer donor.Close()
-			response := postOperation(t, &FetchHandler{Plain: &PlainFetcher{}},
+			response := postOperation(t, &FetchHandler{Plain: &PlainFetcher{Base64Limit: limit}},
 				`{"body_encoding":"base64","request":{"url":"`+donor.URL+`"}}`)
-			if size > maxOutput {
+			if size > limit {
 				if response.Code != http.StatusBadGateway || !strings.Contains(response.Body.String(), "response exceeds") {
 					t.Fatalf("HTTP %d: %s", response.Code, response.Body)
 				}
@@ -123,6 +124,7 @@ func TestPlainWithoutEncodingKeepsLegacyJSON(t *testing.T) {
 
 func TestFetchRejectsInvalidBodyEncoding(t *testing.T) {
 	cases := map[string]string{
+		"caller limit":     `{"plain_base64_limit":104857601,"request":{"url":"http://127.0.0.1/"}}`,
 		"unknown encoding": `{"body_encoding":"hex","request":{"url":"http://127.0.0.1/"}}`,
 		"browser":          `{"mode":"browser","body_encoding":"base64","request":{"url":"http://127.0.0.1/"}}`,
 		"named results":    `{"body_encoding":"base64","request":{"url":"http://127.0.0.1/"},"results":{"item":{"type":"json_value","pointer":""}}}`,

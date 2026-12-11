@@ -50,6 +50,7 @@ func serveCommand(args []string) error {
 	address := flags.String("addr", "127.0.0.1:3030", "адрес HTTP-сервиса")
 	allowWildcard := flags.Bool("allow-wildcard", false, "разрешить привязку ко всем интерфейсам")
 	hostConcurrency := flags.Int("host-concurrency", defaultHostConcurrency, "максимум параллельных операций на исходный хост")
+	plainBase64Limit := flags.Int("plain-base64-limit", defaultPlainBase64Limit, "максимум исходных байтов последнего ответа plain/base64")
 	headed := flags.Bool("headed", false, "показывать окно Chromium для локальной отладки")
 	solverURL := flags.String("flare-solverr", "", "адрес решателя Cloudflare (пусто — выключено)")
 	solverTimeout := flags.Duration("flare-solverr-timeout", 60*time.Second, "сколько решателю даётся на одну попытку")
@@ -64,6 +65,9 @@ func serveCommand(args []string) error {
 	if *hostConcurrency < 1 {
 		return fmt.Errorf("host-concurrency must be a positive integer")
 	}
+	if *plainBase64Limit < 1 || int64(*plainBase64Limit) == int64(^uint64(0)>>1) {
+		return fmt.Errorf("plain-base64-limit must be a positive integer below MaxInt64")
+	}
 	if *solverAttempts < 1 || *solverAttempts > 10 {
 		return fmt.Errorf("flare-solverr-attempts must be 1..10")
 	}
@@ -76,5 +80,5 @@ func serveCommand(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	solver := solverConfig{baseURL: *solverURL, timeout: *solverTimeout, attempts: *solverAttempts, backoff: *solverBackoff}
-	return serve(ctx, *address, solver, *headed, *allowWildcard, *hostConcurrency)
+	return serve(ctx, *address, solver, *headed, *allowWildcard, *hostConcurrency, *plainBase64Limit)
 }

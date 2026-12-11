@@ -16,9 +16,12 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
+const defaultPlainBase64Limit = 100 << 20
+
 type PlainFetcher struct {
-	Transport http.RoundTripper
-	doRequest func(*http.Client, *http.Request, bool) (*http.Response, error)
+	Transport   http.RoundTripper
+	Base64Limit int
+	doRequest   func(*http.Client, *http.Request, bool) (*http.Response, error)
 }
 
 func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
@@ -79,6 +82,9 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 		extract := o.Results != nil && index == len(o.Requests)-1 &&
 			r.Method != http.MethodHead && response.StatusCode >= 200 && response.StatusCode < 300 && !emptyResponseStatus(response.StatusCode)
 		limit := maxOutput
+		if o.BodyEncoding == "base64" && index == len(o.Requests)-1 {
+			limit = f.base64Limit()
+		}
 		if extract {
 			limit = maxJSONSource
 		}
@@ -103,6 +109,9 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 				return parsed.readPointer(ctx, *selection.Pointer)
 			})
 		}
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		if o.BodyEncoding == "base64" && index == len(o.Requests)-1 {
 			result.Body = base64.StdEncoding.EncodeToString(body)
 			result.BodyEncoding = "base64"
@@ -110,7 +119,17 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 			result.Body = string(body)
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	return result, nil
+}
+
+func (f *PlainFetcher) base64Limit() int {
+	if f.Base64Limit > 0 {
+		return f.Base64Limit
+	}
+	return defaultPlainBase64Limit
 }
 
 func readPlainBody(response *http.Response, limit int, extract bool) ([]byte, error) {
