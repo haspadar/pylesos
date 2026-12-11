@@ -3,59 +3,78 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"net/url"
 )
 
-// cloudflaredFetcher накладывает пропуск Cloudflare на HTTP-запросы: зарабатывает
-// пропуск для хоста через решатель, подставляет Cookie и User-Agent, а когда запрос
-// не прошёл из-за пропуска (челлендж или сетевой сбой), сбрасывает его, чтобы
-// следующий повтор заработал свежий.
+// cloudflaredFetcher decorates individual HTTP exchanges, retaining the plain
+// fetcher's shared cookie jar and result extraction for the whole operation.
 type cloudflaredFetcher struct {
 	solver *cachedPass
-	next   Fetcher
+	next   *PlainFetcher
 }
 
 func (f *cloudflaredFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
-	cleared := o
-	cleared.Requests = make([]Request, len(o.Requests))
-	for i, r := range o.Requests {
-		cleared.Requests[i] = r
-		if !r.Cloudflare {
-			continue
-		}
-		pass, err := f.solver.Solve(ctx, r.URL)
-		if err != nil {
-			return Result{}, err
-		}
-		headers := make(map[string]string, len(r.Headers)+2)
-		for name, value := range r.Headers {
-			key := http.CanonicalHeaderKey(name)
-			if key == "Cookie" || key == "User-Agent" {
-				continue
-			}
-			headers[key] = value
-		}
-		headers["Cookie"] = pass.Cookie
-		headers["User-Agent"] = pass.UserAgent
-		cleared.Requests[i].Headers = headers
-	}
-	result, err := f.next.Fetch(ctx, cleared)
-	if passFailed(result, err) {
-		for _, r := range o.Requests {
-			if r.Cloudflare {
-				f.solver.forget(r.URL)
-			}
-		}
-	}
-	return result, err
+	plain := *f.next
+	plain.doRequest = f.doRequest
+	return plain.Fetch(ctx, o)
 }
 
-// passFailed говорит, что запрос не прошёл из-за пропуска: ответ-челлендж Cloudflare
-// или сетевой сбой самого запроса. Отмена и дедлайн операции пропуск не порочат —
-// он мог быть валиден; политика хоста срабатывает выше по цепочке.
-func passFailed(result Result, err error) bool {
-	if err != nil {
-		return !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled)
+func (f *cloudflaredFetcher) doRequest(client *http.Client, req *http.Request, protected bool) (*http.Response, error) {
+	if !protected {
+		return client.Do(req)
 	}
-	return result.Headers.Get("Cf-Mitigated") != "" || result.Status == http.StatusForbidden
+	pass, err := f.solver.Solve(req.Context(), req.URL.String())
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Cookie", pass.Cookie)
+	req.Header.Set("User-Agent", pass.UserAgent)
+	transport := client.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	cleared := *client
+	cleared.Transport = &passTransport{next: transport, origin: req.URL, failed: func() { f.solver.forget(req.URL.String()) }}
+	return cleared.Do(req)
+}
+
+type passTransport struct {
+	next   http.RoundTripper
+	origin *url.URL
+	failed func()
+}
+
+func (t *passTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	response, err := t.next.RoundTrip(req)
+	if !sameOrigin(t.origin, req.URL) {
+		return response, err
+	}
+	if networkFailed(err) || (response != nil && (response.StatusCode == http.StatusForbidden || response.Header.Get("Cf-Mitigated") != "")) {
+		t.failed()
+	}
+	if err == nil {
+		response.Body = &passBody{ReadCloser: response.Body, failed: t.failed}
+	}
+	return response, err
+}
+
+// Only errors from network I/O reach this boundary. JSON decoding and body
+// limits run afterwards and cannot invalidate a successfully accepted pass.
+func networkFailed(err error) bool {
+	return err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled)
+}
+
+type passBody struct {
+	io.ReadCloser
+	failed func()
+}
+
+func (b *passBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if networkFailed(err) {
+		b.failed()
+	}
+	return n, err
 }

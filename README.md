@@ -152,7 +152,7 @@ Three consecutive temporary failures attributed to the requested host in single-
 
 ### Cloudflare bypass
 
-A plain request can solve Cloudflare before fetching: set `"cloudflare": true` on the request. Sucker earns the pass through an external FlareSolverr-compatible service, caches it (the `cf_clearance` cookie and User-Agent) per host, and applies it as `Cookie` and `User-Agent` headers. A failed request drops the pass so the next attempt earns a fresh one. Browser mode rejects the flag.
+A plain request can solve Cloudflare before fetching: set `"cloudflare": true` on the request. Sucker earns the pass through an external FlareSolverr-compatible service, caches it (the `cf_clearance` cookie and User-Agent) per host, and applies it as `Cookie` and `User-Agent` headers. Each protected outgoing request drops its host pass on a network failure or a 403/`Cf-Mitigated` response, including intermediate requests in a chain. Caller cancellation and result processing errors (such as invalid JSON or a body limit) preserve the pass. Browser mode rejects the flag.
 
 The solver is off unless the service is started with its address:
 
@@ -164,11 +164,11 @@ Three flags tune the solving:
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--flare-solverr-timeout` | `60s` | How long one solve attempt may take |
+| `--flare-solverr-timeout` | `60s` | Local deadline per solve attempt (at least `1ms`) |
 | `--flare-solverr-attempts` | `3` | Solve attempts in a row before giving up |
 | `--flare-solverr-backoff` | `500ms` | Pause between attempts |
 
-A solve can take its full per-attempt timeout and retries need room, so a Cloudflare request should set a generous `timeout_ms` (up to 300000).
+A solve can take its full per-attempt timeout and retries need room, so a Cloudflare request should set a generous `timeout_ms` (up to 300000). Concurrent callers for one host share a solve bounded to five minutes; each caller waits with its own deadline, and its cancellation does not cancel the shared work. Only temporary solver failures (network errors, attempt timeouts, HTTP 429/5xx and challenge failures) are retried. Malformed replies, incomplete passes and other HTTP errors fail immediately.
 
 ## Network access
 

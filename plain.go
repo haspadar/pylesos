@@ -15,7 +15,10 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-type PlainFetcher struct{ Transport http.RoundTripper }
+type PlainFetcher struct {
+	Transport http.RoundTripper
+	doRequest func(*http.Client, *http.Request, bool) (*http.Response, error)
+}
 
 func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 	jar, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
@@ -56,7 +59,11 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 		if req.Header.Get("Content-Type") == "" && len(raw) > 0 && (raw[0] == '{' || raw[0] == '[') {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		response, err := client.Do(req)
+		do := f.doRequest
+		if do == nil {
+			do = func(c *http.Client, req *http.Request, _ bool) (*http.Response, error) { return c.Do(req) }
+		}
+		response, err := do(client, req, r.Cloudflare)
 		if err != nil {
 			return Result{}, err
 		}
