@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestBrowserRunsClickAndReturnsAjaxBody(t *testing.T) {
@@ -43,7 +47,7 @@ document.querySelector('#more').onclick = async function () {
 	}))
 	defer donor.Close()
 
-	browser := NewBrowserFetcher(executable)
+	browser := NewBrowserFetcher(executable, false)
 	defer browser.Close()
 	handler := &FetchHandler{Browser: browser}
 	operation := `{"mode":"browser","timeout_ms":20000,"request":{"url":"` + donor.URL + `/catalog"},`
@@ -80,7 +84,7 @@ func TestBrowserReportsTheDocumentAfterNavigation(t *testing.T) {
 		}
 	}))
 	defer donor.Close()
-	browser := NewBrowserFetcher(executable)
+	browser := NewBrowserFetcher(executable, false)
 	defer browser.Close()
 	handler := &FetchHandler{Browser: browser}
 	result := decodeResult(t, postOperation(t, handler, `{"mode":"browser","request":{"url":"`+donor.URL+
@@ -113,4 +117,53 @@ func browserExecutable() string {
 		return macPath
 	}
 	return ""
+}
+
+func TestBrowserLaunchConfiguration(t *testing.T) {
+	for _, headed := range []bool{false, true} {
+		name := "headless"
+		if headed {
+			name = "headed"
+		}
+		t.Run(name, func(t *testing.T) {
+			directory := t.TempDir()
+			arguments := filepath.Join(directory, "arguments")
+			executable := filepath.Join(directory, "capture-browser")
+			t.Setenv("PYLESOS_TEST_ARGUMENTS", arguments)
+			if err := os.WriteFile(executable, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$PYLESOS_TEST_ARGUMENTS\"\nexit 1\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			browser := NewBrowserFetcher(executable, headed)
+			defer browser.Close()
+			if _, err := os.Stat(arguments); !os.IsNotExist(err) {
+				t.Fatalf("browser started before Fetch: %v", err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if _, err := browser.Fetch(ctx, Operation{}); err == nil {
+				t.Fatal("expected capture executable to fail browser startup")
+			}
+			data, err := os.ReadFile(arguments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			flags := strings.Split(strings.TrimSpace(string(data)), "\n")
+			headless := false
+			profile := ""
+			for _, flag := range flags {
+				if flag == "--headless" {
+					headless = true
+				}
+				if strings.HasPrefix(flag, "--user-data-dir=") {
+					profile = strings.TrimPrefix(flag, "--user-data-dir=")
+				}
+			}
+			if headless == headed {
+				t.Fatalf("headed=%v, arguments=%q", headed, flags)
+			}
+			if !strings.HasPrefix(filepath.Base(profile), "chromedp-runner") {
+				t.Fatalf("expected isolated temporary profile, got %q", profile)
+			}
+		})
+	}
 }

@@ -102,7 +102,7 @@ func writeJSON(w http.ResponseWriter, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-func serve(ctx context.Context, address string) error {
+func serve(ctx context.Context, address string, headed bool) error {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return err
@@ -117,7 +117,7 @@ func serve(ctx context.Context, address string) error {
 	}
 	transport := defaultTransport.Clone()
 	defer transport.CloseIdleConnections()
-	browser := NewBrowserFetcher("")
+	browser := NewBrowserFetcher("", headed)
 	defer browser.Close()
 
 	server := &http.Server{
