@@ -22,15 +22,16 @@ if [[ -n "$unformatted" ]]; then
     exit 1
 fi
 
-# Не используем «|| true»: ошибка импорта или синтаксиса остаётся отказом
-packages=$(go list -mod=readonly ./...)
-if [[ -z "$packages" ]]; then
-    printf '%s\n' 'Go-пакетов пока нет: анализ, тесты и покрытие пропущены'
-    exit 0
-fi
+build=$(mktemp -d)
+trap 'rm -rf "$build"' EXIT
+go build -mod=readonly -o "$build/pylesos" .
 
 "$GOLANGCI_LINT" run ./...
 mkdir -p .coverage
 go test -mod=readonly -race -shuffle=on -covermode=atomic -coverpkg=./... -coverprofile=.coverage/coverage.out ./...
 go tool cover -func=.coverage/coverage.out
 go tool cover -html=.coverage/coverage.out -o .coverage/coverage.html
+
+# Оба файла обязательны и для локального отчёта, и для артефакта CI
+test -s .coverage/coverage.out
+test -s .coverage/coverage.html

@@ -25,8 +25,11 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false
+          cache: true
+          cache-dependency-path: go.sum
       - name: Проверить код
+        env:
+          PYLESOS_REQUIRE_CHROME: "1"
         run: make check
       - name: Сохранить отчёт покрытия
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -36,4 +39,4 @@ jobs:
             .coverage/coverage.out
             .coverage/coverage.html
           include-hidden-files: true
-          if-no-files-found: ignore
+          if-no-files-found: error

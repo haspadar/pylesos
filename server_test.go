@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -117,6 +120,36 @@ func TestFetchRejectsInvalidOperations(t *testing.T) {
 			response := postOperation(t, &FetchHandler{}, payload)
 			if response.Code != http.StatusBadRequest {
 				t.Fatalf("HTTP %d, want 400: %s", response.Code, response.Body)
+			}
+		})
+	}
+}
+
+type failedFetcher struct {
+	err error
+}
+
+func (f failedFetcher) Fetch(context.Context, Operation) (Result, error) {
+	return Result{}, f.err
+}
+
+func TestFetchReportsServiceFailureStatus(t *testing.T) {
+	cases := []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{"fetch failure", errors.New("connection refused"), http.StatusBadGateway},
+		{"deadline exceeded", fmt.Errorf("fetch: %w", context.DeadlineExceeded), http.StatusGatewayTimeout},
+		{"browser busy", fmt.Errorf("fetch: %w", errBrowserBusy), http.StatusServiceUnavailable},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fetcher := failedFetcher{err: tc.err}
+			handler := &FetchHandler{Plain: fetcher, Browser: fetcher}
+			response := postOperation(t, handler, `{"mode":"browser","request":{"url":"https://example.com/"}}`)
+			if response.Code != tc.status {
+				t.Fatalf("HTTP %d, want %d: %s", response.Code, tc.status, response.Body)
 			}
 		})
 	}
