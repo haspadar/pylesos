@@ -115,6 +115,8 @@ func TestFetchRejectsInvalidOperations(t *testing.T) {
 		"missing response":   `{"mode":"browser","request":{"url":"http://127.0.0.1/"},"result":{"type":"response_body","from":"absent"}}`,
 		"mixed results":      `{"mode":"browser","request":{"url":"http://127.0.0.1/"},"result":{},"results":{"page":{"type":"html"}}}`,
 		"empty results":      `{"mode":"browser","request":{"url":"http://127.0.0.1/"},"results":{}}`,
+		"null results":       `{"mode":"browser","request":{"url":"http://127.0.0.1/"},"results":null}`,
+		"unknown result key": `{"mode":"browser","request":{"url":"http://127.0.0.1/"},"results":{"page":{"type":"html","unexpected":true}}}`,
 		"plain named result": `{"request":{"url":"http://127.0.0.1/"},"results":{"page":{"type":"html"}}}`,
 		"extra document":     `{"request":{"url":"http://127.0.0.1/"}}{}`,
 	}

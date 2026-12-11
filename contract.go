@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,14 +21,25 @@ const (
 )
 
 type Operation struct {
-	Mode      string                     `json:"mode"`
-	Request   *Request                   `json:"request,omitempty"`
-	Requests  []Request                  `json:"requests,omitempty"`
-	Steps     []Step                     `json:"steps,omitempty"`
-	Result    *ResultSelection           `json:"result,omitempty"`
-	Results   map[string]ResultSelection `json:"results,omitempty"`
-	TimeoutMS int                        `json:"timeout_ms,omitempty"`
+	Mode      string           `json:"mode"`
+	Request   *Request         `json:"request,omitempty"`
+	Requests  []Request        `json:"requests,omitempty"`
+	Steps     []Step           `json:"steps,omitempty"`
+	Result    *ResultSelection `json:"result,omitempty"`
+	Results   namedSelections  `json:"results,omitempty"`
+	TimeoutMS int              `json:"timeout_ms,omitempty"`
 }
+type namedSelections map[string]ResultSelection
+
+func (s *namedSelections) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(data, []byte("null")) {
+		return fmt.Errorf("results must be an object")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode((*map[string]ResultSelection)(s))
+}
+
 type Request struct {
 	Method  string            `json:"method,omitempty"`
 	URL     string            `json:"url"`

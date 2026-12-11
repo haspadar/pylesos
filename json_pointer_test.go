@@ -30,7 +30,7 @@ func TestReadJSONPointer(t *testing.T) {
 			t.Errorf("pointer %q unexpectedly accepted", path)
 		}
 	}
-	for _, invalid := range []string{"{} {}", `{"item":1,"item":2}`} {
+	for _, invalid := range []string{"{} {}", `{"phone":"123"} {}`, `{"x":1} garbage`, `{"item":1,"item":2}`} {
 		if _, err := readJSONPointer(invalid, ""); err == nil {
 			t.Errorf("invalid JSON %q unexpectedly accepted", invalid)
 		}
