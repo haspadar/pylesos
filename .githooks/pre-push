@@ -30,5 +30,8 @@ if [ "$check_required" = true ]; then
         printf '%s\n' 'Перед push ветки требуется чистое дерево, включая новые файлы' >&2
         exit 1
     fi
-    exec make check docs-check
+    if [ -e wiki ] || [ -e openspec ]; then
+        exec make check docs-check
+    fi
+    exec make check
 fi

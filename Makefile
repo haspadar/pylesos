@@ -35,4 +35,5 @@ wiki-after-archive:
 	python3 -B scripts/wiki-after-archive.py "$(CHANGE)"
 
 openspec-check:
+	test -f openspec/config.yaml
 	OPENSPEC_TELEMETRY=0 npx --yes --package @fission-ai/openspec@$(OPENSPEC_VERSION) -- openspec validate --all --strict
