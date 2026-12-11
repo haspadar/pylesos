@@ -59,7 +59,7 @@ func TestRetryFetcherKeepsResponseWhenRetryWouldMissDeadline(t *testing.T) {
 }
 
 func TestHostPolicyCapsConcurrencyAndSpacesStarts(t *testing.T) {
-	policy := &hostPolicy{hosts: make(map[string]*hostState)}
+	policy := &hostPolicy{hosts: make(map[string]*hostState), concurrency: 2}
 	hosts := map[string]struct{}{"catalog.invalid": {}}
 	now := time.Now()
 	firstLease, err := policy.acquire(hosts, now)
