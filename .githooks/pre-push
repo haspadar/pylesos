@@ -1,0 +1,34 @@
+#!/usr/bin/env sh
+set -eu
+
+cd "$(git rev-parse --show-toplevel)"
+
+check_required=false
+while read -r local_ref local_sha remote_ref _remote_sha; do
+    case "$remote_ref" in
+        refs/heads/*) ;;
+        *) continue ;;
+    esac
+    # Удаление ветки не отправляет код на проверку
+    if [ "$local_ref" = '(delete)' ]; then
+        continue
+    fi
+    case "$local_sha" in
+        0000000000000000000000000000000000000000) continue ;;
+    esac
+    head=$(git rev-parse HEAD)
+    if [ "$local_sha" != "$head" ]; then
+        printf '%s\n' 'Отправляемая ветка должна указывать на HEAD текущего дерева' >&2
+        exit 1
+    fi
+    check_required=true
+done
+
+if [ "$check_required" = true ]; then
+    status=$(git status --porcelain --untracked-files=all)
+    if [ -n "$status" ]; then
+        printf '%s\n' 'Перед push ветки требуется чистое дерево, включая новые файлы' >&2
+        exit 1
+    fi
+    exec make check
+fi
