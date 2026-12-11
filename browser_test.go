@@ -50,7 +50,7 @@ document.querySelector('#more').onclick = async function () {
 	browser := NewBrowserFetcher(executable, false)
 	defer browser.Close()
 	handler := &FetchHandler{Browser: browser}
-	operation := `{"mode":"browser","timeout_ms":20000,"request":{"url":"` + donor.URL + `/catalog"},`
+	operation := `{"mode":"browser","timeout_ms":30000,"request":{"url":"` + donor.URL + `/catalog"},`
 	ajax := decodeResult(t, postOperation(t, handler, operation+
 		`"steps":[{"action":"click","selector":"#more","wait_for_response":{"method":"POST","url":"`+donor.URL+
 		`/items","save_as":"items"}}],"result":{"type":"response_body","from":"items"}}`))
@@ -87,17 +87,19 @@ func TestBrowserReportsTheDocumentAfterNavigation(t *testing.T) {
 	browser := NewBrowserFetcher(executable, false)
 	defer browser.Close()
 	handler := &FetchHandler{Browser: browser}
-	result := decodeResult(t, postOperation(t, handler, `{"mode":"browser","request":{"url":"`+donor.URL+
+	// A cold Chrome start on a shared runner can exceed the normal request timeout.
+	operation := `{"mode":"browser","timeout_ms":30000,"request":{"url":"` + donor.URL
+	result := decodeResult(t, postOperation(t, handler, operation+
 		`/catalog"},"steps":[{"action":"click","selector":"#open"},{"action":"wait_for","selector":"#details"}],`+
 		`"result":{"type":"text","selector":"#details"}}`))
 	if result.Status != http.StatusNotFound || result.Headers.Get("X-Page") != "/missing" || result.Body != "Missing" {
 		t.Fatalf("unexpected result after navigation: %+v", result)
 	}
-	empty := decodeResult(t, postOperation(t, handler, `{"mode":"browser","request":{"url":"`+donor.URL+`/empty"}}`))
+	empty := decodeResult(t, postOperation(t, handler, operation+`/empty"}}`))
 	if empty.Status != http.StatusNoContent || empty.Headers.Get("X-Page") != "/empty" || empty.Body != "" {
 		t.Fatalf("unexpected empty navigation response: %+v", empty)
 	}
-	clicked := decodeResult(t, postOperation(t, handler, `{"mode":"browser","request":{"url":"`+donor.URL+
+	clicked := decodeResult(t, postOperation(t, handler, operation+
 		`/catalog"},"steps":[{"action":"click","selector":"#empty","wait_for_response":{`+
 		`"method":"GET","url":"`+donor.URL+`/empty","save_as":"empty"}}],`+
 		`"result":{"type":"response_body","from":"empty"}}`))
