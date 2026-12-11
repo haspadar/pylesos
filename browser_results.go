@@ -7,6 +7,7 @@ import (
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/dom"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 )
@@ -81,7 +82,11 @@ func readEmbeddedJSON(ctx context.Context, selector string, limit int) (string, 
 			nodes[0].RLock()
 			id := nodes[0].NodeID
 			nodes[0].RUnlock()
-			node, err := cdp.Call(ctx, target, dom.ResolveNode, dom.ResolveNodeParams{NodeID: id})
+			world, err := embeddedJSONWorld(ctx, target)
+			if err != nil {
+				return "", err
+			}
+			node, err := cdp.Call(ctx, target, dom.ResolveNode, dom.ResolveNodeParams{NodeID: id, ExecutionContextID: world})
 			if err != nil {
 				return "", err
 			}
@@ -100,4 +105,18 @@ func readEmbeddedJSON(ctx context.Context, selector string, limit int) (string, 
 			}
 			return *text, nil
 		}, chromedp.NodeReady))
+}
+
+func embeddedJSONWorld(ctx context.Context, target *chromedp.Target) (runtime.ExecutionContextID, error) {
+	tree, err := cdp.Call(ctx, target, page.GetFrameTree, cdp.Empty{})
+	if err != nil {
+		return 0, err
+	}
+	world, err := cdp.Call(ctx, target, page.CreateIsolatedWorld, page.CreateIsolatedWorldParams{
+		FrameID: tree.FrameTree.Frame.ID, WorldName: "sucker-json",
+	})
+	if err != nil {
+		return 0, err
+	}
+	return world.ExecutionContextID, nil
 }

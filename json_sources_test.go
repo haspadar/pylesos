@@ -27,7 +27,7 @@ func TestPlainExtractsFromLargeJSONResponse(t *testing.T) {
 func TestBrowserExtractsJSONFromHiddenElement(t *testing.T) {
 	executable := browserExecutable(t)
 	page := `<!doctype html><script id="page-data" type="application/json">{"items":[{"title":"Example"}],"padding":"` +
-		strings.Repeat("x", maxOutput) + `"}</script>`
+		strings.Repeat("x", maxOutput) + `"}</script><script>window.TextEncoder = function () { throw new Error("page"); };</script>`
 	donor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		if request.URL.Path == "/oversized" {
