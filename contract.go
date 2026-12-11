@@ -27,10 +27,11 @@ type Operation struct {
 	TimeoutMS int             `json:"timeout_ms,omitempty"`
 }
 type Request struct {
-	Method  string            `json:"method,omitempty"`
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Body    json.RawMessage   `json:"body,omitempty"`
+	Method     string            `json:"method,omitempty"`
+	URL        string            `json:"url"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Body       json.RawMessage   `json:"body,omitempty"`
+	Cloudflare bool              `json:"cloudflare,omitempty"`
 }
 type Step struct {
 	Action          string         `json:"action"`
@@ -90,8 +91,8 @@ func (o *Operation) validate() error {
 	if o.TimeoutMS == 0 {
 		o.TimeoutMS = 10000
 	}
-	if o.TimeoutMS < 1 || o.TimeoutMS > 60000 {
-		return fmt.Errorf("timeout_ms must be 1..60000")
+	if o.TimeoutMS < 1 || o.TimeoutMS > 300000 {
+		return fmt.Errorf("timeout_ms must be 1..300000")
 	}
 	if (o.Request == nil) == (o.Requests == nil) {
 		return fmt.Errorf("provide request or requests")
@@ -122,6 +123,9 @@ func (o *Operation) validate() error {
 func (o Operation) validateBrowser() error {
 	if o.Request == nil || len(o.Requests) != 1 || o.Requests[0].Method != "GET" || len(o.Requests[0].Body) > 0 {
 		return fmt.Errorf("browser requires a single GET request without body")
+	}
+	if o.Requests[0].Cloudflare {
+		return fmt.Errorf("cloudflare is not supported in browser mode")
 	}
 	if len(o.Steps) > maxSteps {
 		return fmt.Errorf("too many steps")
