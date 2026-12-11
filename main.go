@@ -50,13 +50,27 @@ func serveCommand(args []string) error {
 	address := flags.String("addr", "127.0.0.1:3030", "адрес HTTP-сервиса")
 	allowWildcard := flags.Bool("allow-wildcard", false, "разрешить привязку ко всем интерфейсам")
 	headed := flags.Bool("headed", false, "показывать окно Chromium для локальной отладки")
+	solverURL := flags.String("flare-solverr", "", "адрес решателя Cloudflare (пусто — выключено)")
+	solverTimeout := flags.Duration("flare-solverr-timeout", 60*time.Second, "сколько решателю даётся на одну попытку")
+	solverAttempts := flags.Int("flare-solverr-attempts", 3, "сколько попыток решения подряд")
+	solverBackoff := flags.Duration("flare-solverr-backoff", 500*time.Millisecond, "пауза между попытками решения")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("лишние аргументы команды serve")
 	}
+	if *solverAttempts < 1 || *solverAttempts > 10 {
+		return fmt.Errorf("flare-solverr-attempts must be 1..10")
+	}
+	if *solverTimeout <= 0 {
+		return fmt.Errorf("flare-solverr-timeout must be positive")
+	}
+	if *solverBackoff < 0 {
+		return fmt.Errorf("flare-solverr-backoff must not be negative")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return serve(ctx, *address, *headed, *allowWildcard)
+	solver := solverConfig{baseURL: *solverURL, timeout: *solverTimeout, attempts: *solverAttempts, backoff: *solverBackoff}
+	return serve(ctx, *address, solver, *headed, *allowWildcard)
 }
