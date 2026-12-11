@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/dom"
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 )
 
@@ -42,26 +45,59 @@ func (d *browserJSONDocuments) read(ctx context.Context, selection ResultSelecti
 		if err != nil {
 			return nil, err
 		}
-		document, err = parseJSONDocument(body)
+		document, err = parseJSONDocument(ctx, body)
 		if err != nil {
 			return nil, err
 		}
 		d.parsed[key] = document
 	}
-	return document.readPointer(*selection.Pointer)
+	return document.readPointer(ctx, *selection.Pointer)
 }
 
 func (d *browserJSONDocuments) source(ctx context.Context, key browserJSONSource) (string, error) {
 	if key.from != "" {
 		return d.captured[key.from].Body, nil
 	}
-	text, err := chromedp.Run(ctx, chromedp.TextContent(chromedp.CSS(key.selector), chromedp.NodeReady))
+	text, err := readEmbeddedJSON(ctx, key.selector, maxJSONSource-d.domBytes)
 	if err != nil {
 		return "", err
 	}
 	d.domBytes += len(text)
-	if d.domBytes > maxJSONSource {
-		return "", fmt.Errorf("embedded JSON sources exceed %d bytes", maxJSONSource)
-	}
 	return text, nil
+}
+
+const boundedTextContent = `function(limit) {
+	const text = this.textContent;
+	if (typeof text !== "string" || text.length > limit || new TextEncoder().encode(text).length > limit) return null;
+	return text;
+}`
+
+func readEmbeddedJSON(ctx context.Context, selector string, limit int) (string, error) {
+	return chromedp.Run(ctx, chromedp.QueryAfter(chromedp.CSS(selector),
+		func(ctx context.Context, target *chromedp.Target, nodes []*chromedp.Node) (string, error) {
+			if len(nodes) == 0 {
+				return "", fmt.Errorf("JSON source element was not found")
+			}
+			nodes[0].RLock()
+			id := nodes[0].NodeID
+			nodes[0].RUnlock()
+			node, err := cdp.Call(ctx, target, dom.ResolveNode, dom.ResolveNodeParams{NodeID: id})
+			if err != nil {
+				return "", err
+			}
+			object := node.Object.ObjectID
+			defer func() {
+				_, _ = cdp.Call(ctx, target, runtime.ReleaseObject, runtime.ReleaseObjectParams{ObjectID: object})
+			}()
+			text, err := chromedp.CallFunctionOn[*string](boundedTextContent, func(params *runtime.CallFunctionOnParams) {
+				params.ObjectID = object
+			}, limit)(ctx, target)
+			if err != nil {
+				return "", err
+			}
+			if text == nil || len(*text) > limit {
+				return "", fmt.Errorf("embedded JSON sources exceed %d bytes", maxJSONSource)
+			}
+			return *text, nil
+		}, chromedp.NodeReady))
 }

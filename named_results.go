@@ -13,20 +13,20 @@ func readNamedResults(ctx context.Context, document Result, selections map[strin
 	size := 0
 	for _, name := range slices.Sorted(maps.Keys(selections)) {
 		if err := ctx.Err(); err != nil {
-			return Result{}, err
+			return document, err
 		}
 		value, err := read(selections[name])
 		if err != nil {
-			return Result{}, fmt.Errorf("result %q: %w", name, err)
+			return document, fmt.Errorf("result %q: %w", name, err)
 		}
 		size += len(value)
 		if size > maxOutput {
-			return Result{}, fmt.Errorf("named result values exceed %d bytes", maxOutput)
+			return document, fmt.Errorf("named result values exceed %d bytes", maxOutput)
 		}
 		values[name] = value
 	}
 	if err := ctx.Err(); err != nil {
-		return Result{}, err
+		return document, err
 	}
 	document.Results = values
 	return document, nil

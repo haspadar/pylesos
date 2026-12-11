@@ -27,7 +27,7 @@ Use `results` to request one or more named values. For a single string in the le
 }
 ```
 
-If `/items/0` is an object and `/total` is a number, `results.first` is an object and `results.total` is a number. For a request chain, the source is the body of the final response. A final redirect, HTTP error, or 204/205 response retains the single-result response shape so callers can inspect the status and body.
+If `/items/0` is an object and `/total` is a number, `results.first` is an object and `results.total` is a number. For a request chain, the source is the body of the final response. A final redirect, HTTP error, HEAD response, or 204/205 response retains the single-result response shape so callers can inspect the status and body. JSON extraction accepts identity and gzip content encoding.
 
 ## Read JSON embedded in a page
 
@@ -60,7 +60,7 @@ Select the element with CSS and select values within its JSON with JSON Pointer:
 }
 ```
 
-Chromium locates the first matching element and reads its `textContent`, including for hidden elements such as scripts. The content must be valid JSON. JavaScript assignments such as `window.DATA = {...}` are outside this source format. Several pointers using the same selector share one read and parse.
+Chromium locates the first matching element and reads its `textContent`, including for hidden elements such as scripts. The content must be valid JSON. JavaScript assignments such as `window.DATA = {...}` are outside this source format. Several pointers using the same selector share one read and validation. Sucker finds values without materializing the full document as an object tree.
 
 ## Return HTML and a value from AJAX
 
@@ -112,7 +112,7 @@ The response wait is registered before the click. Match the method and full URL,
 - Names are limited to 64 bytes; selectors and JSON Pointers to 1024 bytes. One deadline covers the steps and extraction
 - A final HTTP JSON source may be up to 16 MiB. Distinct embedded JSON sources may total up to 16 MiB. Saved Ajax bodies remain limited to 4 MiB in total. Encoded result values are limited to 4 MiB in total
 - An invalid request or pointer syntax returns HTTP 400. Invalid source JSON, duplicate keys, or a missing path returns a service error with the result name, without partial named values. A present JSON `null` is a valid result
-- An initial browser navigation error, block page, or response without content skips the scenario steps and retains the single-result response shape. Check the service HTTP code and the upstream `status` before reading `results`
+- An upstream error status, block page, or response without content during initial browser navigation skips the scenario steps and retains the single-result response shape. Check the service HTTP code and the upstream `status` before reading `results`
 
 ## Check the scenarios locally
 
