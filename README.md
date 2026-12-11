@@ -2,6 +2,10 @@
 
 pylesos is a Go service that fetches HTTP resources and JavaScript-rendered pages. Its local HTTP API supports ordered HTTP request chains with shared cookies and browser scenarios that interact with a page and return its HTML, selected text, or a captured response body.
 
+## Architecture
+
+`FetchHandler` validates the JSON request and sets an operation deadline. The `Fetcher` interface connects the handler to the plain HTTP and Chromium adapters. HTTP contract tests can supply a fake fetcher without Chrome; browser integration tests separately exercise real Chromium scenarios. These components currently live in one Go package.
+
 ## Requirements
 
 - Go 1.27.5
@@ -124,4 +128,14 @@ Run the project checks with:
 make check
 ```
 
-The command verifies the linter configuration and Go formatting, runs static analysis and tests with the race detector and randomized test order, and reports coverage. The first run installs golangci-lint 2.16.0 under `.tools/`; network access is required for the tool and its Go dependencies. Browser tests use Chrome or Chromium when available and skip when no executable is found.
+The command verifies the linter configuration and Go formatting, requires Go packages, builds the service binary, runs static analysis and tests with the race detector and randomized test order, and reports coverage. The first run installs golangci-lint 2.16.0 under `.tools/`; network access is required for the tool and its Go dependencies. Locally, browser tests use Chrome or Chromium when available and skip when no executable is found unless the required mode is enabled.
+
+Coverage reports are written to `.coverage/coverage.out` and `.coverage/coverage.html`; no coverage threshold is enforced. The build uses a temporary directory and leaves no binary in the checkout.
+
+GitHub Actions runs the same `make check` on pull requests and pushes to `main` using `ubuntu-24.04`, its preinstalled Chrome, and the setup-go cache keyed by `go.sum`. CI sets `PYLESOS_REQUIRE_CHROME=1`: missing Chrome is a test failure, and browser startup or scenario errors always fail the tests. Both coverage reports must be present for the artifact upload to succeed.
+
+To require browser integration tests locally as well:
+
+```sh
+PYLESOS_REQUIRE_CHROME=1 make check
+```

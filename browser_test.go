@@ -14,10 +14,7 @@ import (
 )
 
 func TestBrowserRunsClickAndReturnsAjaxBody(t *testing.T) {
-	executable := browserExecutable()
-	if executable == "" {
-		t.Skip("Chromium executable unavailable")
-	}
+	executable := browserExecutable(t)
 	donor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/catalog" && r.Method == http.MethodGet:
@@ -66,10 +63,7 @@ document.querySelector('#more').onclick = async function () {
 }
 
 func TestBrowserReportsTheDocumentAfterNavigation(t *testing.T) {
-	executable := browserExecutable()
-	if executable == "" {
-		t.Skip("Chromium executable unavailable")
-	}
+	executable := browserExecutable(t)
 	donor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Page", r.URL.Path)
 		w.Header().Set("Content-Type", "text/html")
@@ -108,7 +102,8 @@ func TestBrowserReportsTheDocumentAfterNavigation(t *testing.T) {
 	}
 }
 
-func browserExecutable() string {
+func browserExecutable(t *testing.T) string {
+	t.Helper()
 	for _, name := range []string{"google-chrome", "chromium", "chromium-browser"} {
 		if path, err := exec.LookPath(name); err == nil {
 			return path
@@ -118,6 +113,10 @@ func browserExecutable() string {
 	if _, err := os.Stat(macPath); err == nil {
 		return macPath
 	}
+	if os.Getenv("PYLESOS_REQUIRE_CHROME") == "1" {
+		t.Fatal("Chromium executable required but unavailable")
+	}
+	t.Skip("Chromium executable unavailable")
 	return ""
 }
 
