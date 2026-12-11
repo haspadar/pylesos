@@ -135,6 +135,14 @@ A successful fetch returns JSON with the upstream `status`, `headers` (header na
 
 Limits: request JSON 1 MiB; response body or extracted HTML/text 4 MiB; browser scenario 16 steps; CSS selector 1024 characters; saved response name 64 characters. One browser scenario runs at a time; concurrent browser requests receive HTTP 503 while it is busy. Plain requests remain available.
 
+### Host limits and temporary failures
+
+The service shares a per-host operation limit between plain HTTP and Chromium. It allows up to two concurrent operations and spaces operation starts by 250 ms. The limit covers hosts listed in `request` or `requests`. Each chain reserves its listed hosts for the full operation. Redirect targets and browser subresources do not acquire their own host slots.
+
+Plain HTTP retries a single bodyless GET or HEAD once after 250 ms on a temporary network failure or upstream 502, 503, or 504. The same operation deadline applies to both attempts. A response with `Retry-After` or `Cf-Mitigated` is returned immediately. Request chains, browser scenarios, and responses from a different host are never replayed.
+
+Three consecutive temporary failures attributed to the requested host in single-request operations without browser steps open the circuit for that host for 30 seconds. After that, one operation can probe recovery. A saturated host or open circuit returns service HTTP 503 with an `error` field. An upstream 503 still appears in the fetch result's `status` field.
+
 ## Network access
 
 The default bind is `127.0.0.1:3030`. The API has no authentication. To listen on another interface, replace the documentation-only address below with a trusted interface's IP:

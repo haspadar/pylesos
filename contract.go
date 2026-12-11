@@ -48,9 +48,10 @@ type ResultSelection struct {
 	From     string `json:"from,omitempty"`
 }
 type Result struct {
-	Status  int         `json:"status"`
-	Headers http.Header `json:"headers"`
-	Body    string      `json:"body"`
+	Status      int         `json:"status"`
+	Headers     http.Header `json:"headers"`
+	Body        string      `json:"body"`
+	upstreamURL string
 }
 type Fetcher interface {
 	Fetch(context.Context, Operation) (Result, error)
