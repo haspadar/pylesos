@@ -1,27 +1,53 @@
 # pylesos
 
-Go-сервис для загрузки страниц обычным HTTP и через Chromium
+pylesos is a Go service that fetches HTTP resources and JavaScript-rendered pages. Its local HTTP API supports ordered HTTP request chains with shared cookies and browser scenarios that interact with a page and return its HTML, selected text, or a captured response body.
 
-## Запуск
+## Requirements
 
-```fish
+- Go 1.27.5
+- Chrome or Chromium installed for browser requests and browser tests
+- Make, Bash, and Git to run `make check`
+- CGO and a C compiler for race-enabled tests
+
+## Quick start
+
+Start the service on its loopback default address:
+
+```sh
 go run . serve
 ```
 
-Сервис слушает `127.0.0.1:3030`. Флаг `-addr` принимает адрес доверенного
-внутреннего интерфейса. Запросы к сервису рассчитаны на доверенных клиентов.
-Команда `go run . fetch <url>` выполняет одиночный GET напрямую и печатает тело
-ответа в stdout.
+In another terminal, fetch `https://example.com` with a plain HTTP request:
 
-## POST /fetch
+```sh
+curl -sS http://127.0.0.1:3030/fetch \
+  -H 'Content-Type: application/json' \
+  -d '{"request":{"url":"https://example.com"}}'
+```
 
-Передайте JSON с одним `request` или массивом `requests` для режима `plain`
-(по умолчанию). Каждый запрос содержит `url`, необязательные `method` (по
-умолчанию GET), `headers` и `body`. Строка в `body` отправляется как есть.
-Объект или массив отправляется как JSON и по умолчанию получает тип
-`application/json`.
+The API responds with JSON containing the upstream `status`, `headers`, and `body`.
+The standalone `go run . fetch <url>` command also performs a direct GET and writes the response body to stdout.
 
-```fish
+## HTTP API
+
+Send one JSON document with `Content-Type: application/json` to `POST /fetch`. Unknown fields and extra JSON documents are rejected. The default mode is `plain`.
+
+An operation accepts:
+
+| Field | Description |
+| --- | --- |
+| `mode` | `plain` (default) or `browser` |
+| `request` | One request; required for `browser` and mutually exclusive with `requests` |
+| `requests` | Ordered array of requests for `plain` mode |
+| `steps` | Browser actions: `click` or `wait_for`, each with a CSS `selector`; a click may include `wait_for_response` |
+| `result` | Browser result selection: page HTML by default, selected visible `text`, or a captured `response_body` |
+| `timeout_ms` | Operation timeout in milliseconds; defaults to 10000 and accepts 1–60000 |
+
+Each request has a required HTTP(S) `url`, optional `method` (defaults to `GET`), optional string-valued `headers`, and optional `body`. Allowed methods are GET, HEAD, POST, PUT, PATCH, DELETE, and OPTIONS. A string body is sent as-is; a JSON object or array is sent as JSON and gets `Content-Type: application/json` when no content type is supplied. Requests in a plain chain run in order and share cookies; the result describes the final response.
+
+Illustrative request-chain example: replace the example.com endpoints and request data with the endpoints and payloads for your use case.
+
+```sh
 curl -sS http://127.0.0.1:3030/fetch \
   -H 'Content-Type: application/json' \
   -d '{
@@ -33,116 +59,69 @@ curl -sS http://127.0.0.1:3030/fetch \
   }'
 ```
 
-Запросы выполняются по порядку, cookie живут внутри операции. При редиректе
-на другой origin заголовки клиента снимаются, а редиректы с повторной
-отправкой тела возвращаются как ответ донора. В ответе
-`status`, `headers` (массив значений для каждого заголовка) и строка `body`
-последнего запроса. Статусы донора, включая 403 и 429, возвращаются внутри
-успешного JSON-ответа сервиса. Ошибка сервиса идёт своим HTTP-статусом и полем
-`error`.
+Responses from the upstream site, including HTTP errors such as 403 or 429, are returned as a normal service JSON response with the upstream status. Service failures use an HTTP error status and an `error` field.
 
-### Браузерный сценарий
+## Browser scenarios
 
-Режиму `browser` нужен установленный Chrome или Chromium. Сервис запускает
-headless-браузер при первом браузерном запросе и переиспользует его.
-Для локальной визуальной отладки запустите `go run . serve --headed`:
-окно Chromium появится при первом браузерном запросе. Без флага сохраняется
-headless-режим. Это настройка запуска сервиса, не поле JSON. В обоих режимах
-используется отдельный временный профиль Chromium, профиль владельца не затрагивается.
+Browser mode requires Chrome or Chromium installed. The service starts Chromium on its first browser request, reuses the process, and creates an isolated browser context for each scenario. One browser scenario runs at a time; while it is busy, another browser request receives HTTP 503. Plain requests remain available.
 
-Один сценарий за раз выполняется в отдельном браузерном контексте. Пока слот
-занят, браузерный запрос получает 503, а обычный HTTP продолжает работать.
+Illustrative browser example: replace the example.com endpoint, selectors, and request details with elements and endpoints from the target page.
 
-```json
-{
-  "mode": "browser",
-  "request": {"method": "GET", "url": "https://example.com/catalog"},
-  "steps": [
-    {
-      "action": "click",
-      "selector": "button.more",
-      "wait_for_response": {
-        "method": "POST",
-        "url": "https://example.com/api/items",
-        "save_as": "items"
+```sh
+curl -sS http://127.0.0.1:3030/fetch \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "mode": "browser",
+    "request": {
+      "url": "https://example.com/catalog",
+      "headers": {"Accept-Language": "en-US"}
+    },
+    "steps": [
+      {
+        "action": "click",
+        "selector": "button.more",
+        "wait_for_response": {
+          "method": "POST",
+          "url": "https://example.com/api/items",
+          "save_as": "items"
+        }
       }
-    }
-  ],
-  "result": {"type": "response_body", "from": "items"}
-}
+    ],
+    "result": {"type": "response_body", "from": "items"},
+    "timeout_ms": 15000
+  }'
 ```
 
-Браузер начинает с одного GET без тела. Допустимые заголовки начального запроса
-в этом режиме — `Accept`, `Accept-Language` и `User-Agent`. Шаг `click`
-нажимает на элемент, `wait_for` ждёт видимости элемента по CSS-селектору.
-`wait_for_response` внутри клика ждёт ответ с указанным методом и полным URL.
-Для результата `response_body` возвращаются статус, заголовки и тело выбранного
-ответа. С `result.type: "text"` возвращается видимый текст указанного
-`selector`, по умолчанию — HTML страницы после сценария. Для текста и HTML
-статус и заголовки относятся к текущему документу.
+Browser requests must contain exactly one GET request without a body. Only `Accept`, `Accept-Language`, and `User-Agent` headers are supported. Each step uses a CSS selector. `wait_for` waits until its selected element is visible. `click` clicks the element; optional `wait_for_response` matches the exact method and URL and saves that response under `save_as`. The response wait is registered before the click runs.
 
-Общий таймаут операции задаётся в `timeout_ms` (от 1 до 60 000, по умолчанию
-10 000). Сервис принимает до 8 HTTP-запросов в цепочке или до 16 браузерных
-шагов. Размер входного JSON ограничен 1 МиБ, тела результата — 4 МиБ.
+`result.type` may be `html` (the default), `text`, or `response_body`. For `text`, provide a CSS `selector`; it returns the selected element's visible text. For `response_body`, `from` must name a response captured by a step. HTML and text results include the current document's status and headers; a captured response body includes the matched response's status and headers.
 
-## Проверки
+The JSON request is limited to 1 MiB. A response body or extracted HTML/text is limited to 4 MiB. Plain mode accepts 1–8 requests; browser mode accepts up to 16 steps. Selectors are limited to 1024 characters, and response names to 64 characters.
 
-Нужны Go 1.27.5, Make, Bash и Git. Для `-race` также нужны включённый CGO и C-компилятор
-(на macOS — Command Line Tools, на Ubuntu — gcc)
+## Listen address
 
-```fish
+The default bind is `127.0.0.1:3030`. The API has no authentication. To listen on another interface, replace the documentation-only address `192.0.2.10` below with the trusted interface's IP address:
+
+```sh
+go run . serve --addr 192.0.2.10:3030
+```
+
+The server rejects unspecified addresses such as `0.0.0.0` and `::`. The selected interface must be reachable only by trusted clients; restrict access at the network level when needed. The bind address itself does not filter clients. Do not expose the service to untrusted networks.
+
+For local visual debugging, `--headed` opens a visible Chromium window on the first browser request:
+
+```sh
+go run . serve --headed
+```
+
+Without this flag, Chromium runs headless. `--headed` is a server startup flag, not an API request field.
+
+## Checks
+
+Run the project checks with:
+
+```sh
 make check
 ```
 
-При первом запуске Make установит golangci-lint 2.16.0 в локальную `.tools/` через
-`go install`; нужна сеть для загрузки инструмента и его зависимостей
-
-Одна команда проверяет конфигурацию линтера, форматирование `gofmt` без исправлений,
-запускает `govet`, `errcheck`, `ineffassign`, `staticcheck`, `unused` и тесты с
-`-race -shuffle=on`. Тесты тоже проверяются линтерами. Игнорируемые Git Go-файлы не
-входят в проверку форматирования; анализ и тесты используют пакеты `./...`
-
-Браузерный тест запускает локальную страницу и Chrome. При отсутствии
-исполняемого файла Chrome или Chromium этот тест пропускается.
-
-Проверка форматирования включает также неотслеживаемые Go-файлы. Если в чекауте
-хранится самостоятельный учебный модуль `ch1/`, добавьте `/ch1/` в локальный
-`.git/info/exclude`: `./...` не входит во вложенные модули, а форматтер ориентируется
-на исключения Git. Учебные файлы и это локальное исключение в коммит не включаются
-
-Если Go-пакетов пока нет, команда явно сообщает о пропуске анализа, тестов и покрытия
-и завершается успешно. Ошибки загрузки существующих пакетов остаются отказами
-
-Покрытие всех пакетов выводится в терминал, сохраняется в `.coverage/coverage.out`
-и `.coverage/coverage.html`. Минимального порога нет. Старые отчёты удаляются при
-каждом запуске, файлы инструментов и отчётов в Git не попадают
-
-Зависимости приложения нужно добавлять явно и фиксировать `go.mod` и `go.sum`:
-проверки используют режим `readonly`
-
-## Git-хук и CI
-
-После того как `.githooks/` влит в локальную ветку `main`, включите хук один раз:
-
-```fish
-make install-hooks
-```
-
-Команда устанавливает локальный `core.hooksPath=.githooks`, общий для worktree этого
-репозитория. До появления хука в `main` команда откажет, чтобы не отключить хуки в
-основном чекауте
-
-Перед push ветки хук читает отправляемые ref и SHA от Git: коммит должен совпадать
-с `HEAD`, дерево должно быть чистым, включая неигнорируемые новые файлы. Затем хук
-запускает `make check`. Для удаления веток и отправки тегов повторного прогона нет
-Обычная команда `make check` разрешает незакоммиченные изменения
-
-Личные `.worktreeinclude` и `ch1/` следует добавить в локальный `.git/info/exclude`
-до включения хука; они остаются вне коммита
-
-GitHub Actions запускает ту же команду на
-каждый PR и push в `main`, сохраняет отчёты покрытия как артефакт `coverage`
-(если пакеты уже есть). Все экшены закреплены SHA с указанием версии в комментарии
-
-CI в приватном репозитории включён по решению владельца; локальный хук сохраняется
-для проверки до отправки кода
+The command verifies the linter configuration and Go formatting, runs static analysis and tests with the race detector and randomized test order, and reports coverage. The first run installs golangci-lint 2.16.0 under `.tools/`; network access is required for the tool and its Go dependencies. Browser tests use Chrome or Chromium when available and skip when no executable is found.
