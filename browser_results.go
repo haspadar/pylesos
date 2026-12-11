@@ -4,39 +4,64 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
-	"slices"
+
+	"github.com/chromedp/chromedp"
 )
 
-func readNamedResults(ctx context.Context, document Result, selections map[string]ResultSelection, sources map[string]Result) (Result, error) {
-	values := make(map[string]json.RawMessage, len(selections))
-	size := 0
-	for _, name := range slices.Sorted(maps.Keys(selections)) {
-		value, err := readNamedValue(ctx, document, selections[name], sources)
-		if err != nil {
-			return Result{}, fmt.Errorf("result %q: %w", name, err)
-		}
-		size += len(value)
-		if size > maxOutput {
-			return Result{}, fmt.Errorf("named result values exceed %d bytes", maxOutput)
-		}
-		values[name] = value
-	}
-	document.Results = values
-	return document, nil
+type browserJSONSource struct{ selector, from string }
+
+type browserJSONDocuments struct {
+	captured map[string]Result
+	parsed   map[browserJSONSource]jsonDocument
+	domBytes int
 }
 
-func readNamedValue(ctx context.Context, document Result, selection ResultSelection, sources map[string]Result) (json.RawMessage, error) {
-	switch selection.Type {
-	case "json_value":
-		return readJSONPointer(sources[selection.From].Body, *selection.Pointer)
-	case "response_body":
-		return json.Marshal(sources[selection.From].Body)
-	default:
-		result, err := readPage(ctx, document, selection)
+func readBrowserNamedResults(ctx context.Context, document Result, selections namedSelections, sources map[string]Result) (Result, error) {
+	documents := browserJSONDocuments{captured: sources, parsed: make(map[browserJSONSource]jsonDocument)}
+	return readNamedResults(ctx, document, selections, func(selection ResultSelection) (json.RawMessage, error) {
+		switch selection.Type {
+		case "json_value":
+			return documents.read(ctx, selection)
+		case "response_body":
+			return json.Marshal(sources[selection.From].Body)
+		default:
+			result, err := readPage(ctx, document, selection)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(result.Body)
+		}
+	})
+}
+
+func (d *browserJSONDocuments) read(ctx context.Context, selection ResultSelection) (json.RawMessage, error) {
+	key := browserJSONSource{selector: selection.Selector, from: selection.From}
+	document, found := d.parsed[key]
+	if !found {
+		body, err := d.source(ctx, key)
 		if err != nil {
 			return nil, err
 		}
-		return json.Marshal(result.Body)
+		document, err = parseJSONDocument(body)
+		if err != nil {
+			return nil, err
+		}
+		d.parsed[key] = document
 	}
+	return document.readPointer(*selection.Pointer)
+}
+
+func (d *browserJSONDocuments) source(ctx context.Context, key browserJSONSource) (string, error) {
+	if key.from != "" {
+		return d.captured[key.from].Body, nil
+	}
+	text, err := chromedp.Run(ctx, chromedp.TextContent(chromedp.CSS(key.selector), chromedp.NodeReady))
+	if err != nil {
+		return "", err
+	}
+	d.domBytes += len(text)
+	if d.domBytes > maxJSONSource {
+		return "", fmt.Errorf("embedded JSON sources exceed %d bytes", maxJSONSource)
+	}
+	return text, nil
 }

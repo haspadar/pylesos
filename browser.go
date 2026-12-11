@@ -135,7 +135,7 @@ func browse(ctx context.Context, operation Operation) (Result, error) {
 	}
 	result = document.latest(result)
 	if operation.Results != nil {
-		return readNamedResults(ctx, result, operation.Results, sources)
+		return readBrowserNamedResults(ctx, result, operation.Results, sources)
 	}
 	return readPage(ctx, result, selection)
 }
@@ -162,7 +162,7 @@ func (w *documentWatcher) observe(event any) {
 		return
 	}
 	w.mu.Lock()
-	if emptyDocumentStatus(int(received.Response.Status)) {
+	if emptyResponseStatus(int(received.Response.Status)) {
 		w.empty = received.Response
 	} else {
 		w.response = received.Response
@@ -179,10 +179,6 @@ func (w *documentWatcher) emptyResult() Result {
 		return Result{}
 	}
 	return browserResponse(response)
-}
-
-func emptyDocumentStatus(status int) bool {
-	return status == http.StatusNoContent || status == http.StatusResetContent
 }
 
 func (w *documentWatcher) latest(fallback Result) Result {

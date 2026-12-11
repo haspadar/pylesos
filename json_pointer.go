@@ -19,16 +19,23 @@ func validJSONPointer(pointer string) bool {
 	return len(pointer) <= 1024 && jsonPointerSyntax.MatchString(pointer)
 }
 
-func readJSONPointer(body, pointer string) (json.RawMessage, error) {
+type jsonDocument struct{ root any }
+
+func parseJSONDocument(body string) (jsonDocument, error) {
 	if !jsontext.Value(body).IsValid() {
-		return nil, errors.New("captured body is not valid JSON")
+		return jsonDocument{}, errors.New("source is not valid JSON")
 	}
 	decoder := json.NewDecoder(strings.NewReader(body))
 	decoder.UseNumber()
 	var value any
 	if err := decoder.Decode(&value); err != nil {
-		return nil, errors.New("captured body is not valid JSON")
+		return jsonDocument{}, errors.New("source is not valid JSON")
 	}
+	return jsonDocument{root: value}, nil
+}
+
+func (d jsonDocument) readPointer(pointer string) (json.RawMessage, error) {
+	value := d.root
 	if pointer != "" {
 		for token := range strings.SplitSeq(pointer[1:], "/") {
 			var found bool
