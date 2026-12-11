@@ -1,27 +1,20 @@
 # pylesos
 
-pylesos is a Go service that fetches HTTP resources and JavaScript-rendered pages. Its local HTTP API supports ordered HTTP request chains with shared cookies and browser scenarios that interact with a page and return its HTML, selected text, or a captured response body.
+pylesos is a local HTTP service that fetches a URL and returns its response or selected page content.
 
-## Architecture
-
-`FetchHandler` validates the JSON request and sets an operation deadline. The `Fetcher` interface connects the handler to the plain HTTP and Chromium adapters. HTTP contract tests can supply a fake fetcher without Chrome; browser integration tests separately exercise real Chromium scenarios. These components currently live in one Go package.
-
-## Requirements
-
-- Go 1.27.5
-- Chrome or Chromium installed for browser requests and browser tests
-- Make, Bash, and Git to run `make check`
-- CGO and a C compiler for race-enabled tests
+Use `plain` for ordinary HTTP requests and ordered request chains; use `browser` when a page needs JavaScript or page interaction.
 
 ## Quick start
 
-Start the service on its loopback default address:
+Requirements: Go 1.27.5; Chrome or Chromium is needed only for browser requests. Clone and start the service:
 
 ```sh
+git clone https://github.com/haspadar/pylesos.git
+cd pylesos
 go run . serve
 ```
 
-In another terminal, fetch `https://example.com` with a plain HTTP request:
+The server listens on `127.0.0.1:3030`. In another terminal, fetch example.com over plain HTTP:
 
 ```sh
 curl -sS http://127.0.0.1:3030/fetch \
@@ -29,96 +22,104 @@ curl -sS http://127.0.0.1:3030/fetch \
   -d '{"request":{"url":"https://example.com"}}'
 ```
 
-The API responds with JSON containing the upstream `status`, `headers`, and `body`.
-The standalone `go run . fetch <url>` command also performs a direct GET and writes the response body to stdout.
+The response is JSON with the upstream status, headers, and body. For example, its shape is:
 
-## HTTP API
-
-Send one JSON document with `Content-Type: application/json` to `POST /fetch`. Unknown fields and extra JSON documents are rejected. The default mode is `plain`.
-
-An operation accepts:
-
-| Field | Description |
-| --- | --- |
-| `mode` | `plain` (default) or `browser` |
-| `request` | One request; required for `browser` and mutually exclusive with `requests` |
-| `requests` | Ordered array of requests for `plain` mode |
-| `steps` | Browser actions: `click` or `wait_for`, each with a CSS `selector`; a click may include `wait_for_response` |
-| `result` | Browser result selection: page HTML by default, selected visible `text`, or a captured `response_body` |
-| `timeout_ms` | Operation timeout in milliseconds; defaults to 10000 and accepts 1–60000 |
-
-Each request has a required HTTP(S) `url`, optional `method` (defaults to `GET`), optional string-valued `headers`, and optional `body`. Allowed methods are GET, HEAD, POST, PUT, PATCH, DELETE, and OPTIONS. A string body is sent as-is; a JSON object or array is sent as JSON and gets `Content-Type: application/json` when no content type is supplied. Requests in a plain chain run in order and share cookies; the result describes the final response.
-
-Illustrative request-chain example: replace the example.com endpoints and request data with the endpoints and payloads for your use case.
-
-```sh
-curl -sS http://127.0.0.1:3030/fetch \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "mode": "plain",
-    "requests": [
-      {"method": "GET", "url": "https://example.com/catalog"},
-      {"method": "POST", "url": "https://example.com/api/items", "body": {"page": 2}}
-    ]
-  }'
+```json
+{"status":200,"headers":{"Content-Type":["text/html"]},"body":"<!doctype html>..."}
 ```
 
-Responses from the upstream site, including HTTP errors such as 403 or 429, are returned as a normal service JSON response with the upstream status. Service failures use an HTTP error status and an `error` field.
-
-## Browser scenarios
-
-Browser mode requires Chrome or Chromium installed. The service starts Chromium on its first browser request, reuses the process, and creates an isolated browser context for each scenario. One browser scenario runs at a time; while it is busy, another browser request receives HTTP 503. Plain requests remain available.
-
-Illustrative browser example: replace the example.com endpoint, selectors, and request details with elements and endpoints from the target page.
+To load the page in Chrome and return the visible text of its heading, wait for the heading to appear:
 
 ```sh
 curl -sS http://127.0.0.1:3030/fetch \
   -H 'Content-Type: application/json' \
   -d '{
     "mode": "browser",
-    "request": {
-      "url": "https://example.com/catalog",
-      "headers": {"Accept-Language": "en-US"}
-    },
-    "steps": [
-      {
-        "action": "click",
-        "selector": "button.more",
-        "wait_for_response": {
-          "method": "POST",
-          "url": "https://example.com/api/items",
-          "save_as": "items"
-        }
+    "request": {"url": "https://example.com"},
+    "steps": [{"action": "wait_for", "selector": "h1"}],
+    "result": {"type": "text", "selector": "h1"}
+  }'
+```
+
+The browser result has `"status":200` and `"body":"Example Domain"` (along with response headers). Browser mode starts Chrome on its first request, reuses it, and isolates each scenario's browser context. `--headed` opens a visible Chrome window for this recipe; add it when starting the service with `go run . serve --headed`. Without it, Chrome runs headless.
+
+The standalone command `go run . fetch <url>` makes a direct GET and writes the response body to stdout.
+
+## Recipes
+
+### Ordered HTTP requests
+
+Plain mode accepts one request or a chain. Requests in a chain run in order and share cookies; the result describes the final response. Replace the `.invalid` URLs and payload with endpoints you are authorized to call:
+
+```sh
+curl -sS http://127.0.0.1:3030/fetch \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "requests": [
+      {"url": "https://api.example.invalid/session"},
+      {"method": "POST", "url": "https://api.example.invalid/items", "body": {"page": 2}}
+    ]
+  }'
+```
+
+### Click and capture an AJAX response
+
+Replace the URL, CSS selector, method, and exact response URL with values from your page. The response wait is registered before the click:
+
+```sh
+curl -sS http://127.0.0.1:3030/fetch \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "mode": "browser",
+    "request": {"url": "https://site.example.invalid/catalog"},
+    "steps": [{
+      "action": "click",
+      "selector": "button.load-more",
+      "wait_for_response": {
+        "method": "GET",
+        "url": "https://site.example.invalid/api/items?page=2",
+        "save_as": "items"
       }
-    ],
+    }],
     "result": {"type": "response_body", "from": "items"},
     "timeout_ms": 15000
   }'
 ```
 
-Browser requests must contain exactly one GET request without a body. Only `Accept`, `Accept-Language`, and `User-Agent` headers are supported. Each step uses a CSS selector. `wait_for` waits until its selected element is visible. `click` clicks the element; optional `wait_for_response` matches the exact method and URL and saves that response under `save_as`. The response wait is registered before the click runs.
+To check the recipe locally without an external site, run the browser integration test that exercises the same click-and-capture behavior:
 
-`result.type` may be `html` (the default), `text`, or `response_body`. For `text`, provide a CSS `selector`; it returns the selected element's visible text. For `response_body`, `from` must name a response captured by a step. HTML and text results include the current document's status and headers; a captured response body includes the matched response's status and headers.
+```sh
+PYLESOS_REQUIRE_CHROME=1 go test -v -run '^TestBrowserRunsClickAndReturnsAjaxBody$' .
+```
 
-The JSON request is limited to 1 MiB. A response body or extracted HTML/text is limited to 4 MiB. Plain mode accepts 1–8 requests; browser mode accepts up to 16 steps. Selectors are limited to 1024 characters, and response names to 64 characters.
+## HTTP API
 
-## Listen address
+Send one JSON document with `Content-Type: application/json` to `POST /fetch`. Unknown fields and extra JSON documents are rejected.
 
-The default bind is `127.0.0.1:3030`. The API has no authentication. To listen on another interface, replace the documentation-only address `192.0.2.10` below with the trusted interface's IP address:
+| Field | Description |
+| --- | --- |
+| `mode` | `plain` (default) or `browser` |
+| `request` | One request; required for `browser`, mutually exclusive with `requests` |
+| `requests` | Ordered requests for `plain` mode |
+| `steps` | Browser `click` or `wait_for` actions, each with a CSS `selector`; `click` may include `wait_for_response` |
+| `result` | `html` (default), selected visible `text`, or a captured `response_body` |
+| `timeout_ms` | Operation timeout in milliseconds; defaults to 10000 and accepts 1–60000 |
+
+Requests require an HTTP(S) URL. The method defaults to `GET`; allowed methods are GET, HEAD, POST, PUT, PATCH, DELETE, and OPTIONS. Headers are string-valued. A string body is sent as-is; an object or array is sent as JSON and gets `Content-Type: application/json` unless supplied. Plain mode accepts 1–8 requests. Browser mode requires exactly one GET request without a body and supports only `Accept`, `Accept-Language`, and `User-Agent` headers. A `wait_for` action waits for its element to become visible. `wait_for_response` matches the exact method and URL and saves the response using `save_as`; `response_body` selects it using `from`. HTML and text results include the current document status and headers; a captured response includes the matched response status and headers.
+
+A successful fetch returns JSON with the upstream `status`, `headers` (header names mapped to arrays of strings), and `body`. An upstream HTTP error such as 403 or 429 is still a normal fetch result (the service responds with HTTP 200); errors generated by pylesos use an HTTP 4xx or 5xx status and an `error` field. Plain mode strips supplied headers when a redirect crosses origins. If a cross-origin redirect would resend a request body, pylesos returns that redirect response from the upstream instead.
+
+Limits: request JSON 1 MiB; response body or extracted HTML/text 4 MiB; browser scenario 16 steps; CSS selector 1024 characters; saved response name 64 characters. One browser scenario runs at a time; concurrent browser requests receive HTTP 503 while it is busy. Plain requests remain available.
+
+## Network access
+
+The default bind is `127.0.0.1:3030`. The API has no authentication. To listen on another interface, replace the documentation-only address below with a trusted interface's IP:
 
 ```sh
 go run . serve --addr 192.0.2.10:3030
 ```
 
-The server rejects unspecified addresses such as `0.0.0.0` and `::`. The selected interface must be reachable only by trusted clients; restrict access at the network level when needed. The bind address itself does not filter clients. Do not expose the service to untrusted networks.
-
-For local visual debugging, `--headed` opens a visible Chromium window on the first browser request:
-
-```sh
-go run . serve --headed
-```
-
-Without this flag, Chromium runs headless. `--headed` is a server startup flag, not an API request field.
+Unspecified addresses such as `0.0.0.0` and `::` are rejected. Restrict any non-loopback listener to trusted clients at the network level; do not expose the service to untrusted networks.
 
 ## Checks
 
@@ -128,14 +129,14 @@ Run the project checks with:
 make check
 ```
 
-The command verifies the linter configuration and Go formatting, requires Go packages, builds the service binary, runs static analysis and tests with the race detector and randomized test order, and reports coverage. The first run installs golangci-lint 2.16.0 under `.tools/`; network access is required for the tool and its Go dependencies. Locally, browser tests use Chrome or Chromium when available and skip when no executable is found unless the required mode is enabled.
-
-Coverage reports are written to `.coverage/coverage.out` and `.coverage/coverage.html`; no coverage threshold is enforced. The build uses a temporary directory and leaves no binary in the checkout.
-
-GitHub Actions runs the same `make check` on pull requests and pushes to `main` using `ubuntu-24.04`, its preinstalled Chrome, and the setup-go cache keyed by `go.sum`. CI sets `PYLESOS_REQUIRE_CHROME=1`: missing Chrome is a test failure, and browser startup or scenario errors always fail the tests. Both coverage reports must be present for the artifact upload to succeed.
-
-To require browser integration tests locally as well:
+This verifies formatting, lint, build, static analysis, and tests with the race detector and randomized test order; it also reports coverage. The first run installs golangci-lint 2.16.0 under `.tools/` and needs network access for the tool and Go dependencies. Browser tests use Chrome/Chromium when available and skip if none is found. To require browser integration tests locally:
 
 ```sh
 PYLESOS_REQUIRE_CHROME=1 make check
 ```
+
+Coverage reports are written to `.coverage/coverage.out` and `.coverage/coverage.html`; there is no coverage threshold. GitHub Actions runs `make check` on pull requests and pushes to `main` on `ubuntu-24.04`, with Chrome installed and `PYLESOS_REQUIRE_CHROME=1`.
+
+## Architecture
+
+`FetchHandler` validates each operation and applies its deadline. The `Fetcher` interface connects it to the plain HTTP and Chromium implementations. Contract tests use a fake fetcher; browser integration tests exercise Chromium. The components currently live in one Go package.
