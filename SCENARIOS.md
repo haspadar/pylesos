@@ -15,6 +15,19 @@ Send one JSON document with `Content-Type: application/json` to `POST /fetch`. T
 
 Use `results` to request one or more named values. For a single string in the legacy `body` field, use `result` in browser mode or omit the selection in plain mode.
 
+## Fetch a page behind Cloudflare
+
+For a page behind Cloudflare, add `cloudflare` to a plain request. Sucker earns the pass through its FlareSolverr service and applies it as `Cookie` and `User-Agent` headers:
+
+```json
+{
+  "request": {"url": "https://example.invalid/catalog", "cloudflare": true},
+  "timeout_ms": 120000
+}
+```
+
+Enable the solver at startup with `--flare-solverr`; without it the flag has no effect. Solving can take up to the per-attempt timeout, so give the request a generous `timeout_ms`. Browser mode does not support the flag. See [Cloudflare bypass](README.md#cloudflare-bypass).
+
 ## Read values from an HTTP JSON endpoint
 
 ```json
