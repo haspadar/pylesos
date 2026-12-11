@@ -148,7 +148,7 @@ The service shares a per-host operation limit between plain HTTP and Chromium. I
 
 Plain HTTP retries a single bodyless GET or HEAD once after 250 ms on a temporary network failure or upstream 502, 503, or 504. The same operation deadline applies to both attempts. A response with `Retry-After` or `Cf-Mitigated` is returned immediately. Request chains, browser scenarios, and responses from a different host are never replayed.
 
-Three consecutive temporary failures attributed to the requested host in single-request operations without browser steps open the circuit for that host for 30 seconds. After that, one operation can probe recovery. A saturated host or open circuit returns service HTTP 503 with an `error` field. An upstream 503 still appears in the fetch result's `status` field.
+Three consecutive temporary failures attributed to the requested host in single-request operations without browser steps open the circuit for that host for 30 seconds. After that, one operation can probe recovery. A chain updates each recovering host from the last attributable outcome in that chain. A saturated host or open circuit returns service HTTP 503 with an `error` field. An upstream 503 still appears in the fetch result's `status` field.
 
 ### Cloudflare bypass
 

@@ -198,3 +198,26 @@ func TestBrowserLaunchConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestBrowserRejectsOversizedPageResults(t *testing.T) {
+	executable := browserExecutable(t)
+	page := `<!doctype html><meta charset="utf-8"><p id="details">` +
+		strings.Repeat("ж", maxOutput/2+1) + `</p>`
+	donor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, page)
+	}))
+	defer donor.Close()
+	browser := NewBrowserFetcher(executable, false)
+	defer browser.Close()
+	handler := &FetchHandler{Browser: browser}
+	operation := `{"mode":"browser","timeout_ms":30000,"request":{"url":"` + donor.URL + `"},`
+	for _, result := range []string{`{"type":"html"}`, `{"type":"text","selector":"#details"}`} {
+		t.Run(result, func(t *testing.T) {
+			response := postOperation(t, handler, operation+`"result":`+result+`}`)
+			if response.Code != http.StatusBadGateway || !strings.Contains(response.Body.String(), "response exceeds 4194304 bytes") {
+				t.Fatalf("HTTP %d: %s", response.Code, response.Body)
+			}
+		})
+	}
+}

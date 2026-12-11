@@ -43,6 +43,9 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 		return nil
 	}}
 	var result Result
+	if len(o.Requests) > 1 {
+		result.recovery = make(map[string]fetchOutcome)
+	}
 	for index, r := range o.Requests {
 		req, err := http.NewRequestWithContext(ctx, r.Method, r.URL, bytes.NewReader(r.body()))
 		if err != nil {
@@ -65,9 +68,10 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 		}
 		response, err := do(client, req, r.Cloudflare)
 		if err != nil {
-			return Result{}, err
+			recordRecovery(ctx, result.recovery, r, Result{}, err)
+			return Result{recovery: result.recovery}, err
 		}
-		result = Result{Status: response.StatusCode, Headers: response.Header, upstreamURL: req.URL.String()}
+		result = Result{Status: response.StatusCode, Headers: response.Header, upstreamURL: req.URL.String(), recovery: result.recovery}
 		if response.Request != nil {
 			result.upstreamURL = response.Request.URL.String()
 		}
@@ -79,6 +83,7 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 		}
 		body, readErr := readPlainBody(response, limit, extract)
 		closeErr := response.Body.Close()
+		recordRecovery(ctx, result.recovery, r, result, readErr)
 		if readErr != nil {
 			return result, readErr
 		}

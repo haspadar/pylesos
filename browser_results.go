@@ -59,7 +59,7 @@ func (d *browserJSONDocuments) source(ctx context.Context, key browserJSONSource
 	if key.from != "" {
 		return d.captured[key.from].Body, nil
 	}
-	text, err := readEmbeddedJSON(ctx, key.selector, maxJSONSource-d.domBytes)
+	text, err := readBrowserNode(ctx, key.selector, "json", maxJSONSource-d.domBytes)
 	if err != nil {
 		return "", err
 	}
@@ -67,22 +67,40 @@ func (d *browserJSONDocuments) source(ctx context.Context, key browserJSONSource
 	return text, nil
 }
 
-const boundedTextContent = `function(limit) {
-	const text = this.textContent;
-	if (typeof text !== "string" || text.length > limit || new TextEncoder().encode(text).length > limit) return null;
-	return text;
+const boundedNodeValue = `function(kind, limit) {
+	let value;
+	switch (kind) {
+	case "text":
+		value = this.offsetWidth || this.offsetHeight || this.getClientRects().length ? this.innerText : "";
+		break;
+	case "json": {
+		const walker = document.createTreeWalker(this, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_CDATA_SECTION);
+		let units = 0;
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			units += node.length;
+			if (units > limit) return null;
+		}
+		value = this.textContent;
+		break;
+	}
+	default:
+		value = this.outerHTML;
+	}
+	if (typeof value !== "string") throw new TypeError("selected element does not provide a string");
+	if (value.length > limit || new TextEncoder().encode(value).length > limit) return null;
+	return value;
 }`
 
-func readEmbeddedJSON(ctx context.Context, selector string, limit int) (string, error) {
+func readBrowserNode(ctx context.Context, selector, kind string, limit int) (string, error) {
 	return chromedp.Run(ctx, chromedp.QueryAfter(chromedp.CSS(selector),
 		func(ctx context.Context, target *chromedp.Target, nodes []*chromedp.Node) (string, error) {
 			if len(nodes) == 0 {
-				return "", fmt.Errorf("JSON source element was not found")
+				return "", fmt.Errorf("result element was not found")
 			}
 			nodes[0].RLock()
 			id := nodes[0].NodeID
 			nodes[0].RUnlock()
-			world, err := embeddedJSONWorld(ctx, target)
+			world, err := browserResultWorld(ctx, target)
 			if err != nil {
 				return "", err
 			}
@@ -94,26 +112,29 @@ func readEmbeddedJSON(ctx context.Context, selector string, limit int) (string, 
 			defer func() {
 				_, _ = cdp.Call(ctx, target, runtime.ReleaseObject, runtime.ReleaseObjectParams{ObjectID: object})
 			}()
-			text, err := chromedp.CallFunctionOn[*string](boundedTextContent, func(params *runtime.CallFunctionOnParams) {
+			text, err := chromedp.CallFunctionOn[*string](boundedNodeValue, func(params *runtime.CallFunctionOnParams) {
 				params.ObjectID = object
-			}, limit)(ctx, target)
+			}, kind, limit)(ctx, target)
 			if err != nil {
 				return "", err
 			}
 			if text == nil || len(*text) > limit {
-				return "", fmt.Errorf("embedded JSON sources exceed %d bytes", maxJSONSource)
+				if kind == "json" {
+					return "", fmt.Errorf("embedded JSON sources exceed %d bytes", maxJSONSource)
+				}
+				return "", fmt.Errorf("response exceeds %d bytes", limit)
 			}
 			return *text, nil
 		}, chromedp.NodeReady))
 }
 
-func embeddedJSONWorld(ctx context.Context, target *chromedp.Target) (runtime.ExecutionContextID, error) {
+func browserResultWorld(ctx context.Context, target *chromedp.Target) (runtime.ExecutionContextID, error) {
 	tree, err := cdp.Call(ctx, target, page.GetFrameTree, cdp.Empty{})
 	if err != nil {
 		return 0, err
 	}
 	world, err := cdp.Call(ctx, target, page.CreateIsolatedWorld, page.CreateIsolatedWorldParams{
-		FrameID: tree.FrameTree.Frame.ID, WorldName: "sucker-json",
+		FrameID: tree.FrameTree.Frame.ID, WorldName: "sucker-results",
 	})
 	if err != nil {
 		return 0, err

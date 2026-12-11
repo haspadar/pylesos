@@ -243,18 +243,15 @@ func runBrowserStep(ctx context.Context, step Step, sources map[string]Result) (
 }
 
 func readPage(ctx context.Context, result Result, selection ResultSelection) (Result, error) {
-	var err error
+	selector := "html"
 	if selection.Type == "text" {
-		result.Body, err = chromedp.Run(ctx, chromedp.Text(chromedp.CSS(selection.Selector)))
-	} else {
-		result.Body, err = chromedp.Run(ctx, chromedp.OuterHTML(chromedp.CSS("html")))
+		selector = selection.Selector
 	}
+	body, err := readBrowserNode(ctx, selector, selection.Type, maxOutput)
 	if err != nil {
 		return Result{}, err
 	}
-	if len(result.Body) > maxOutput {
-		return Result{}, fmt.Errorf("response exceeds %d bytes", maxOutput)
-	}
+	result.Body = body
 	return result, nil
 }
 
