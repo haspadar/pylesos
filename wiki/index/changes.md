@@ -13,4 +13,4 @@ capabilities: []
 
 | Change | Состояние | Предложение |
 |---|---|---|
-| establish-wiki-and-specifications | в работе | [proposal](../../openspec/changes/establish-wiki-and-specifications/proposal.md) |
+| 2026-12-11-establish-wiki-and-specifications | в архиве | [proposal](../../openspec/changes/archive/2026-12-11-establish-wiki-and-specifications/proposal.md) |
