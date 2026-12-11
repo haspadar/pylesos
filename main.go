@@ -60,6 +60,15 @@ func serveCommand(args []string) error {
 	if flags.NArg() != 0 {
 		return fmt.Errorf("лишние аргументы команды serve")
 	}
+	if *solverAttempts < 1 || *solverAttempts > 10 {
+		return fmt.Errorf("flare-solverr-attempts must be 1..10")
+	}
+	if *solverTimeout <= 0 {
+		return fmt.Errorf("flare-solverr-timeout must be positive")
+	}
+	if *solverBackoff < 0 {
+		return fmt.Errorf("flare-solverr-backoff must not be negative")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	solver := solverConfig{baseURL: *solverURL, timeout: *solverTimeout, attempts: *solverAttempts, backoff: *solverBackoff}

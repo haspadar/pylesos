@@ -136,11 +136,12 @@ func serve(ctx context.Context, address string, solver solverConfig, headed, all
 	defer browser.Close()
 
 	policy := &hostPolicy{hosts: make(map[string]*hostState)}
-	plain := Fetcher(hostLimitedFetcher{next: retryFetcher{next: &PlainFetcher{Transport: transport}}, policy: policy})
+	inner := Fetcher(&PlainFetcher{Transport: transport})
 	if solver.baseURL != "" {
 		solverImpl := newFlareSolverr(solver.baseURL, solver.timeout)
-		plain = &cloudflaredFetcher{solver: newCachedPass(newRetryingSolver(solverImpl, solver.attempts, solver.backoff)), next: plain}
+		inner = &cloudflaredFetcher{solver: newCachedPass(newRetryingSolver(solverImpl, solver.attempts, solver.backoff)), next: inner}
 	}
+	plain := hostLimitedFetcher{next: retryFetcher{next: inner}, policy: policy}
 	handler := &FetchHandler{
 		Plain:   plain,
 		Browser: hostLimitedFetcher{next: browser, policy: policy},
