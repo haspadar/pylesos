@@ -70,6 +70,7 @@ type Result struct {
 	Body        string                     `json:"body"`
 	Results     map[string]json.RawMessage `json:"results,omitempty"`
 	upstreamURL string
+	recovery    map[string]fetchOutcome
 }
 type Fetcher interface {
 	Fetch(context.Context, Operation) (Result, error)

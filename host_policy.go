@@ -142,7 +142,7 @@ func (p *hostPolicy) prune(now time.Time, incoming int) {
 	}
 }
 
-func (l hostLease) release(outcome fetchOutcome) {
+func (l hostLease) release(outcome fetchOutcome, recovery map[string]fetchOutcome) {
 	now := time.Now()
 	l.policy.mu.Lock()
 	defer l.policy.mu.Unlock()
@@ -150,7 +150,11 @@ func (l hostLease) release(outcome fetchOutcome) {
 		state := l.policy.hosts[host]
 		state.active--
 		if generation == state.generation {
-			state.record(outcome, now)
+			if state.probing && recovery != nil {
+				state.record(recovery[host], now)
+			} else {
+				state.record(outcome, now)
+			}
 		}
 		if state.active == 0 && state.failures == 0 && !now.Before(state.nextStart) {
 			delete(l.policy.hosts, host)

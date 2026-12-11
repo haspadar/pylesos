@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -64,7 +66,7 @@ func TestHostPolicyCapsConcurrencyAndSpacesStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer firstLease.release(noOutcome)
+	defer firstLease.release(noOutcome, nil)
 	first, err := firstLease.schedule(now)
 	if err != nil {
 		t.Fatal(err)
@@ -77,12 +79,12 @@ func TestHostPolicyCapsConcurrencyAndSpacesStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondLease.release(noOutcome)
+	secondLease.release(noOutcome, nil)
 	secondLease, err = policy.acquire(hosts, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer secondLease.release(noOutcome)
+	defer secondLease.release(noOutcome, nil)
 	afterCancel, err := secondLease.schedule(now)
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +109,7 @@ func TestHostPolicyOpensAndAcceptsOneRecoveryProbe(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lease.release(upstreamFailed)
+		lease.release(upstreamFailed, nil)
 	}
 	if _, err := policy.acquire(hosts, now); !errors.Is(err, errCircuitOpen) {
 		t.Fatalf("open circuit error=%v, want %v", err, errCircuitOpen)
@@ -120,10 +122,43 @@ func TestHostPolicyOpensAndAcceptsOneRecoveryProbe(t *testing.T) {
 	if _, err := policy.acquire(hosts, later); !errors.Is(err, errCircuitOpen) {
 		t.Fatalf("second probe error=%v, want %v", err, errCircuitOpen)
 	}
-	lease.release(upstreamAnswered)
+	lease.release(upstreamAnswered, nil)
 	probe, err := policy.acquire(hosts, later)
 	if err != nil {
 		t.Fatal(err)
 	}
-	probe.release(upstreamAnswered)
+	probe.release(upstreamAnswered, nil)
+}
+
+func TestChainUpdatesEachRecoveringHost(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/unavailable" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	other, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.Host = "localhost:" + other.Port()
+	start := time.Now().Add(-time.Second)
+	host := "127.0.0.1"
+	policy := &hostPolicy{hosts: map[string]*hostState{
+		host:        {failures: breakerFailures, openUntil: start},
+		"localhost": {failures: breakerFailures, openUntil: start},
+	}}
+	fetcher := hostLimitedFetcher{next: &PlainFetcher{}, policy: policy}
+	chain := Operation{Requests: []Request{{URL: upstream.URL}, {URL: other.String() + "/unavailable"}}}
+	if result, err := fetcher.Fetch(t.Context(), chain); err != nil || result.Status != http.StatusServiceUnavailable {
+		t.Fatalf("chain status=%d error=%v, want upstream 503", result.Status, err)
+	}
+	if state := policy.hosts[host]; state != nil && !state.openUntil.IsZero() {
+		t.Errorf("%s is still recovering after a successful response", host)
+	}
+	if state := policy.hosts["localhost"]; state == nil || !state.openUntil.After(time.Now()) {
+		t.Error("localhost circuit did not reopen after an upstream 503")
+	}
 }

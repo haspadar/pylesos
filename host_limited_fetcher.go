@@ -23,7 +23,8 @@ func (f hostLimitedFetcher) Fetch(ctx context.Context, o Operation) (Result, err
 		return Result{}, err
 	}
 	outcome := noOutcome
-	defer func() { lease.release(outcome) }()
+	var recovery map[string]fetchOutcome
+	defer func() { lease.release(outcome, recovery) }()
 	if err := lease.wait(ctx); err != nil {
 		return Result{}, err
 	}
@@ -32,6 +33,13 @@ func (f hostLimitedFetcher) Fetch(ctx context.Context, o Operation) (Result, err
 	}
 	result, err := f.next.Fetch(ctx, o)
 	outcome = failureOutcome(ctx, o, result, err)
+	if ctx.Err() == nil {
+		recovery = result.recovery
+		if len(o.Steps) != 0 && result.Status != 0 {
+			recovery = make(map[string]fetchOutcome, 1)
+			recordRecovery(ctx, recovery, o.Requests[0], result, err)
+		}
+	}
 	return result, err
 }
 
@@ -73,7 +81,11 @@ func failureOutcome(ctx context.Context, o Operation, result Result, err error) 
 	if len(o.Requests) != 1 || len(o.Steps) != 0 || ctx.Err() != nil {
 		return noOutcome
 	}
-	if !sameUpstreamHost(o.Requests[0], result, err) {
+	return requestOutcome(o.Requests[0], result, err)
+}
+
+func requestOutcome(request Request, result Result, err error) fetchOutcome {
+	if !sameUpstreamHost(request, result, err) {
 		return noOutcome
 	}
 	if temporaryFailure(result, err) || (err != nil && temporaryFailure(result, nil)) {
@@ -83,4 +95,18 @@ func failureOutcome(ctx context.Context, o Operation, result Result, err error) 
 		return noOutcome
 	}
 	return upstreamAnswered
+}
+
+func recordRecovery(ctx context.Context, recovery map[string]fetchOutcome, request Request, result Result, err error) {
+	if recovery == nil || ctx.Err() != nil {
+		return
+	}
+	outcome := requestOutcome(request, result, err)
+	if outcome == noOutcome {
+		return
+	}
+	host, err := requestHost(request.URL)
+	if err == nil {
+		recovery[host] = outcome
+	}
 }
