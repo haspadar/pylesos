@@ -73,6 +73,32 @@ The standalone command `go run . fetch <url>` makes a direct GET and writes the 
 
 ## Recipes
 
+### Set request headers
+
+Headers for the target belong inside `request.headers`; the outer curl header describes the API request. Replace the documentation-only URL with an authorized endpoint:
+
+```sh
+curl -sS --fail-with-body http://127.0.0.1:3030/fetch \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "mode": "plain",
+    "request": {
+      "url": "https://api.example.invalid/catalog",
+      "headers": {
+        "User-Agent": "CatalogClient/1.0",
+        "Accept": "application/json",
+        "X-Trace-Id": "catalog"
+      }
+    }
+  }'
+```
+
+Plain mode accepts arbitrary valid string-valued headers, including `User-Agent`, `Accept` and application headers. Header names are case-insensitive. Go owns transport framing; this is not a raw wire-header API. No donor-facing identity is chosen for the caller: set the desired User-Agent explicitly. Across an origin change (scheme, hostname or effective port), supplied headers are stripped, including custom API keys, cookies and User-Agent. Same-origin redirects retain them. A cross-origin redirect that would resend a body is returned without following it.
+
+Browser mode accepts only `Accept`, `Accept-Language` and `User-Agent`; `Cookie`, `Authorization` and arbitrary application headers are rejected. User-Agent applies to HTTP requests and `navigator.userAgent` within the operation and does not persist to the next operation. An omitted or explicitly empty User-Agent uses the Chromium default. Browser header keys that differ only by case are rejected as duplicates. It does not configure User-Agent Client Hints or `navigator.platform`. The other two headers use Chromium extra headers for the page and its requests, including other origins; Chromium can replace them for particular request types. In the local Chromium fixture, navigation uses Chromium's own Accept while page `fetch` uses the supplied Accept. Use plain mode when the exact Accept value is required at an HTTP endpoint. Browser cookies come from the isolated page context, with no caller-supplied cookie header API.
+
+The API's HTTP status describes the service. HTTP 200 with `{"status":403,...}` means the target answered 403; service HTTP 400/502/503 with `{"error":"..."}` means the operation failed. Check both layers before parsing or saving `body`. See the [binary decoding example and agent scenarios](SCENARIOS.md#download-bytes-without-saving-an-error-page).
+
 ### Ordered HTTP requests
 
 Plain mode accepts one request or a chain. Requests in a chain run in order and share cookies; the result describes the final response. Replace the `.invalid` URLs and payload with endpoints you are authorized to call:
