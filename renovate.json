@@ -70,7 +70,7 @@
     {
       "customType": "regex",
       "managerFilePatterns": ["/^Makefile$/", "/^\\.github\\/workflows\\/checks\\.yml$/"],
-      "matchStrings": ["# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+GOLANGCI_LINT_VERSION := (?<currentValue>\\S+)", "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+HADOLINT_IMAGE: \"hadolint/hadolint:(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""]
+      "matchStrings": ["# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+GOLANGCI_LINT_VERSION := (?<currentValue>\\S+)", "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>[^\\s]+)\\s+(?:HADOLINT|TRIVY|GITLEAKS)_IMAGE: \"[^\":]+:(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\"", "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+GOVULNCHECK_VERSION: \"(?<currentValue>[^\"]+)\""]
     }
   ]
 }
