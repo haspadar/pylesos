@@ -81,7 +81,7 @@ func decodeOperation(body io.Reader) (Operation, error) {
 
 func fetchErrorStatus(ctx context.Context, err error) int {
 	switch {
-	case errors.Is(err, errBrowserBusy):
+	case errors.Is(err, errBrowserBusy), errors.Is(err, errHostBusy), errors.Is(err, errCircuitOpen):
 		return http.StatusServiceUnavailable
 	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
 		return http.StatusGatewayTimeout
@@ -120,9 +120,14 @@ func serve(ctx context.Context, address string, headed, allowWildcard bool) erro
 	browser := NewBrowserFetcher("", headed)
 	defer browser.Close()
 
+	policy := &hostPolicy{hosts: make(map[string]*hostState)}
+	handler := &FetchHandler{
+		Plain:   hostLimitedFetcher{next: retryFetcher{next: &PlainFetcher{Transport: transport}}, policy: policy},
+		Browser: hostLimitedFetcher{next: browser, policy: policy},
+	}
 	server := &http.Server{
 		Addr:              address,
-		Handler:           &FetchHandler{Plain: &PlainFetcher{Transport: transport}, Browser: browser},
+		Handler:           handler,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

@@ -248,5 +248,5 @@ func browserResponse(response *network.Response) Result {
 			headers.Add(name, item)
 		}
 	}
-	return Result{Status: int(response.Status), Headers: headers}
+	return Result{Status: int(response.Status), Headers: headers, upstreamURL: response.URL}
 }

@@ -58,18 +58,22 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
+		result = Result{Status: response.StatusCode, Headers: response.Header, upstreamURL: req.URL.String()}
+		if response.Request != nil {
+			result.upstreamURL = response.Request.URL.String()
+		}
 		body, readErr := io.ReadAll(io.LimitReader(response.Body, maxOutput+1))
 		closeErr := response.Body.Close()
 		if readErr != nil {
-			return Result{}, readErr
+			return result, readErr
 		}
 		if closeErr != nil {
-			return Result{}, closeErr
+			return result, closeErr
 		}
 		if len(body) > maxOutput {
-			return Result{}, fmt.Errorf("response exceeds %d bytes", maxOutput)
+			return result, fmt.Errorf("response exceeds %d bytes", maxOutput)
 		}
-		result = Result{Status: response.StatusCode, Headers: response.Header, Body: string(body)}
+		result.Body = string(body)
 	}
 	return result, nil
 }
