@@ -102,7 +102,7 @@ if (file_put_contents('download.bin', $bytes) !== strlen($bytes)) {
 }
 ```
 
-The option preserves arbitrary bytes, including invalid UTF-8. It applies to the final plain response, including empty bodies, with a 4 MiB limit before encoding. It is not supported with browser mode or named `results`. HTTP transport decompression still follows Go's normal behavior.
+The option preserves arbitrary bytes, including invalid UTF-8. It applies to the final plain response, including empty bodies, with a default 100 MiB (104857600 byte) source-body limit before encoding and after automatic transport decompression. The server configures it with `serve --plain-base64-limit` or Compose `SUCKER_PLAIN_BASE64_LIMIT`; API callers cannot override it. Oversized responses fail with service HTTP 502 and only `error`, without partial base64. Base64 adds about 4/3 overhead (`4 * ceil(bytes / 3)` characters); allow about 133.33 MiB plus JSON for a 100 MiB body. See [server configuration and memory capacity guidance](README.md#binary-http-responses) before raising concurrent downloads. Intermediate chain responses and ordinary text remain limited to 4 MiB. It is not supported with browser mode or named `results`. HTTP transport decompression still follows Go's normal behavior.
 
 ## Parallel file downloads
 
