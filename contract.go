@@ -161,8 +161,14 @@ func (o Operation) validateBrowser() error {
 	if len(o.Steps) > maxSteps {
 		return fmt.Errorf("too many steps")
 	}
+	headers := make(map[string]bool, len(o.Requests[0].Headers))
 	for name := range o.Requests[0].Headers {
-		switch http.CanonicalHeaderKey(name) {
+		canonical := http.CanonicalHeaderKey(name)
+		if headers[canonical] {
+			return fmt.Errorf("duplicate browser header %q", name)
+		}
+		headers[canonical] = true
+		switch canonical {
 		case "Accept", "Accept-Language", "User-Agent":
 		default:
 			return fmt.Errorf("unsupported browser header %q", name)
