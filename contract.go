@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,20 +13,34 @@ import (
 )
 
 const (
-	maxInput    = 1 << 20
-	maxOutput   = 4 << 20
-	maxRequests = 8
-	maxSteps    = 16
+	maxInput      = 1 << 20
+	maxOutput     = 4 << 20
+	maxRequests   = 8
+	maxSteps      = 16
+	maxResults    = 8
+	maxJSONSource = 16 << 20
 )
 
 type Operation struct {
-	Mode      string          `json:"mode"`
-	Request   *Request        `json:"request,omitempty"`
-	Requests  []Request       `json:"requests,omitempty"`
-	Steps     []Step          `json:"steps,omitempty"`
-	Result    ResultSelection `json:"result,omitempty"`
-	TimeoutMS int             `json:"timeout_ms,omitempty"`
+	Mode      string           `json:"mode"`
+	Request   *Request         `json:"request,omitempty"`
+	Requests  []Request        `json:"requests,omitempty"`
+	Steps     []Step           `json:"steps,omitempty"`
+	Result    *ResultSelection `json:"result,omitempty"`
+	Results   namedSelections  `json:"results,omitempty"`
+	TimeoutMS int              `json:"timeout_ms,omitempty"`
 }
+type namedSelections map[string]ResultSelection
+
+func (s *namedSelections) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(data, []byte("null")) {
+		return fmt.Errorf("results must be an object")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode((*map[string]ResultSelection)(s))
+}
+
 type Request struct {
 	Method     string            `json:"method,omitempty"`
 	URL        string            `json:"url"`
@@ -44,14 +59,16 @@ type ResponseMatch struct {
 	SaveAs string `json:"save_as"`
 }
 type ResultSelection struct {
-	Type     string `json:"type,omitempty"`
-	Selector string `json:"selector,omitempty"`
-	From     string `json:"from,omitempty"`
+	Type     string  `json:"type,omitempty"`
+	Selector string  `json:"selector,omitempty"`
+	From     string  `json:"from,omitempty"`
+	Pointer  *string `json:"pointer,omitempty"`
 }
 type Result struct {
-	Status      int         `json:"status"`
-	Headers     http.Header `json:"headers"`
-	Body        string      `json:"body"`
+	Status      int                        `json:"status"`
+	Headers     http.Header                `json:"headers"`
+	Body        string                     `json:"body"`
+	Results     map[string]json.RawMessage `json:"results,omitempty"`
 	upstreamURL string
 }
 type Fetcher interface {
@@ -110,8 +127,11 @@ func (o *Operation) validate() error {
 	}
 	switch o.Mode {
 	case "plain":
-		if len(o.Steps) > 0 || o.Result != (ResultSelection{}) {
+		if len(o.Steps) > 0 || (o.Result != nil && *o.Result != (ResultSelection{})) {
 			return fmt.Errorf("plain does not accept steps or result")
+		}
+		if o.Results != nil {
+			return o.validateSelections(nil)
 		}
 	case "browser":
 		return o.validateBrowser()
@@ -152,18 +172,71 @@ func (o Operation) validateBrowser() error {
 			names[m.SaveAs] = true
 		}
 	}
-	switch o.Result.Type {
+	return o.validateSelections(names)
+}
+
+func (o Operation) validateSelections(sources map[string]bool) error {
+	if o.Results == nil {
+		return o.singleResult().validate(sources, false, o.Mode)
+	}
+	if o.Result != nil {
+		return fmt.Errorf("provide result or results, not both")
+	}
+	if len(o.Results) == 0 || len(o.Results) > maxResults {
+		return fmt.Errorf("results must contain 1..%d entries", maxResults)
+	}
+	for name, selection := range o.Results {
+		if name == "" || len(name) > 64 {
+			return fmt.Errorf("invalid result name")
+		}
+		if err := selection.validate(sources, true, o.Mode); err != nil {
+			return fmt.Errorf("result %q: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func (o Operation) singleResult() ResultSelection {
+	if o.Result == nil {
+		return ResultSelection{}
+	}
+	return *o.Result
+}
+
+func (s ResultSelection) validate(sources map[string]bool, named bool, mode string) error {
+	if mode == "plain" && s.Type != "json_value" {
+		return fmt.Errorf("plain results only accept json_value")
+	}
+	if s.Type == "" && named {
+		return fmt.Errorf("result type is required")
+	}
+	if s.Type != "json_value" && s.Pointer != nil {
+		return fmt.Errorf("pointer requires json_value")
+	}
+	switch s.Type {
 	case "", "html":
-		if o.Result.Selector != "" || o.Result.From != "" {
+		if s.Selector != "" || s.From != "" {
 			return fmt.Errorf("html does not accept selector or from")
 		}
 	case "text":
-		if o.Result.Selector == "" || len(o.Result.Selector) > 1024 || o.Result.From != "" {
+		if s.Selector == "" || len(s.Selector) > 1024 || s.From != "" {
 			return fmt.Errorf("text requires selector")
 		}
 	case "response_body":
-		if !names[o.Result.From] || o.Result.Selector != "" {
+		if !sources[s.From] || s.Selector != "" {
 			return fmt.Errorf("response_body requires a saved response")
+		}
+	case "json_value":
+		if !named || s.Pointer == nil || !validJSONPointer(*s.Pointer) {
+			return fmt.Errorf("json_value requires a named result and a valid pointer")
+		}
+		if mode == "plain" {
+			if s.Selector != "" || s.From != "" {
+				return fmt.Errorf("plain json_value uses the final response body")
+			}
+		} else if (s.Selector == "") == (s.From == "") || len(s.Selector) > 1024 ||
+			(s.From != "" && !sources[s.From]) {
+			return fmt.Errorf("browser json_value requires a selector or a saved response")
 		}
 	default:
 		return fmt.Errorf("unknown result type")
@@ -177,4 +250,8 @@ func (r Request) body() []byte {
 		return []byte(s)
 	}
 	return r.Body
+}
+
+func emptyResponseStatus(status int) bool {
+	return status == http.StatusNoContent || status == http.StatusResetContent
 }

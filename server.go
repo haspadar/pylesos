@@ -56,6 +56,14 @@ func (h *FetchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, fetchErrorStatus(ctx, err), err.Error())
 		return
 	}
+	if result.Results != nil {
+		writeJSON(w, struct {
+			Status  int                        `json:"status"`
+			Headers http.Header                `json:"headers"`
+			Results map[string]json.RawMessage `json:"results"`
+		}{result.Status, result.Headers, result.Results})
+		return
+	}
 	writeJSON(w, result)
 }
 

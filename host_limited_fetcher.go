@@ -76,10 +76,10 @@ func failureOutcome(ctx context.Context, o Operation, result Result, err error) 
 	if !sameUpstreamHost(o.Requests[0], result, err) {
 		return noOutcome
 	}
-	if temporaryFailure(result, err) {
+	if temporaryFailure(result, err) || (err != nil && temporaryFailure(result, nil)) {
 		return upstreamFailed
 	}
-	if err != nil {
+	if err != nil && result.Status == 0 {
 		return noOutcome
 	}
 	return upstreamAnswered

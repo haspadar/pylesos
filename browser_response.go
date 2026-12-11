@@ -34,7 +34,7 @@ func clickAndWait(ctx context.Context, selector chromedp.CSS, match ResponseMatc
 			return Result{}, finished.err
 		}
 		result := browserResponse(finished.response)
-		if capture && !emptyDocumentStatus(result.Status) {
+		if capture && !emptyResponseStatus(result.Status) {
 			body, err := readBrowserBody(ctx, finished.id)
 			if err != nil {
 				return Result{}, err
@@ -79,7 +79,7 @@ func (w *responseWatcher) observe(event any) {
 		}
 	case *network.EventLoadingFailed:
 		if w.id != "" && event.RequestID == w.id {
-			if event.ErrorText == "net::ERR_ABORTED" && w.response != nil && emptyDocumentStatus(int(w.response.Status)) {
+			if event.ErrorText == "net::ERR_ABORTED" && w.response != nil && emptyResponseStatus(int(w.response.Status)) {
 				w.finish(nil)
 				return
 			}

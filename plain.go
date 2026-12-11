@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -38,7 +40,7 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 		return nil
 	}}
 	var result Result
-	for _, r := range o.Requests {
+	for index, r := range o.Requests {
 		req, err := http.NewRequestWithContext(ctx, r.Method, r.URL, bytes.NewReader(r.body()))
 		if err != nil {
 			return Result{}, err
@@ -62,7 +64,13 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 		if response.Request != nil {
 			result.upstreamURL = response.Request.URL.String()
 		}
-		body, readErr := io.ReadAll(io.LimitReader(response.Body, maxOutput+1))
+		extract := o.Results != nil && index == len(o.Requests)-1 &&
+			r.Method != http.MethodHead && response.StatusCode >= 200 && response.StatusCode < 300 && !emptyResponseStatus(response.StatusCode)
+		limit := maxOutput
+		if extract {
+			limit = maxJSONSource
+		}
+		body, readErr := readPlainBody(response, limit, extract)
 		closeErr := response.Body.Close()
 		if readErr != nil {
 			return result, readErr
@@ -70,12 +78,40 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 		if closeErr != nil {
 			return result, closeErr
 		}
-		if len(body) > maxOutput {
-			return result, fmt.Errorf("response exceeds %d bytes", maxOutput)
+		if len(body) > limit {
+			return result, fmt.Errorf("response exceeds %d bytes", limit)
+		}
+		if extract {
+			parsed, parseErr := parseJSONDocument(ctx, string(body))
+			return readNamedResults(ctx, result, o.Results, func(selection ResultSelection) (json.RawMessage, error) {
+				if parseErr != nil {
+					return nil, parseErr
+				}
+				return parsed.readPointer(ctx, *selection.Pointer)
+			})
 		}
 		result.Body = string(body)
 	}
 	return result, nil
+}
+
+func readPlainBody(response *http.Response, limit int, extract bool) ([]byte, error) {
+	var body io.Reader = response.Body
+	if extract {
+		switch strings.ToLower(strings.TrimSpace(response.Header.Get("Content-Encoding"))) {
+		case "", "identity":
+		case "gzip":
+			reader, err := gzip.NewReader(body)
+			if err != nil {
+				return nil, err
+			}
+			defer func() { _ = reader.Close() }()
+			body = reader
+		default:
+			return nil, fmt.Errorf("unsupported content encoding for JSON extraction")
+		}
+	}
+	return io.ReadAll(io.LimitReader(body, int64(limit)+1))
 }
 
 func sameOrigin(left, right *url.URL) bool {

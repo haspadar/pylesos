@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -60,6 +61,35 @@ document.querySelector('#more').onclick = async function () {
 	if text.Status != http.StatusOK || text.Body != "Second page" {
 		t.Fatalf("unexpected text result in new browser context: %+v", text)
 	}
+	t.Run("HTML and JSON from one operation", func(t *testing.T) {
+		steps := `"steps":[{"action":"click","selector":"#more","wait_for_response":{"method":"POST","url":"` + donor.URL +
+			`/items","save_as":"items"}},{"action":"wait_for","selector":"#details"}],`
+		response := postOperation(t, handler, operation+steps+
+			`"results":{"content":{"type":"html"},"label":{"type":"json_value","from":"items","pointer":"/label"}}}`)
+		result := decodeResult(t, response)
+		if result.Status != http.StatusOK || string(result.Results["label"]) != `"Second page"` {
+			t.Fatalf("unexpected named result: %s", response.Body)
+		}
+		var content string
+		if err := json.Unmarshal(result.Results["content"], &content); err != nil || !strings.Contains(content, `<p id="details">Second page</p>`) {
+			t.Fatalf("content=%q, error=%v", content, err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(response.Body.Bytes(), &fields); err != nil {
+			t.Fatal(err)
+		}
+		if _, legacy := fields["body"]; legacy {
+			t.Fatalf("named response contains legacy body: %s", response.Body)
+		}
+
+		missing := postOperation(t, handler, operation+steps+
+			`"results":{"phone":{"type":"json_value","from":"items","pointer":"/phone"}}}`)
+		if missing.Code != http.StatusBadGateway || !strings.Contains(missing.Body.String(), "does not resolve") ||
+			!strings.Contains(missing.Body.String(), "phone") {
+			t.Fatalf("HTTP %d: %s", missing.Code, missing.Body)
+		}
+	})
+
 }
 
 func TestBrowserReportsTheDocumentAfterNavigation(t *testing.T) {
@@ -113,7 +143,7 @@ func browserExecutable(t *testing.T) string {
 	if _, err := os.Stat(macPath); err == nil {
 		return macPath
 	}
-	if os.Getenv("PYLESOS_REQUIRE_CHROME") == "1" {
+	if os.Getenv("SUCKER_REQUIRE_CHROME") == "1" {
 		t.Fatal("Chromium executable required but unavailable")
 	}
 	t.Skip("Chromium executable unavailable")
@@ -130,8 +160,8 @@ func TestBrowserLaunchConfiguration(t *testing.T) {
 			directory := t.TempDir()
 			arguments := filepath.Join(directory, "arguments")
 			executable := filepath.Join(directory, "capture-browser")
-			t.Setenv("PYLESOS_TEST_ARGUMENTS", arguments)
-			if err := os.WriteFile(executable, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$PYLESOS_TEST_ARGUMENTS\"\nexit 1\n"), 0o700); err != nil {
+			t.Setenv("SUCKER_TEST_ARGUMENTS", arguments)
+			if err := os.WriteFile(executable, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$SUCKER_TEST_ARGUMENTS\"\nexit 1\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			browser := NewBrowserFetcher(executable, headed)
