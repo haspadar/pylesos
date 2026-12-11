@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 )
@@ -15,14 +14,14 @@ type flakySolver struct {
 func (s *flakySolver) Solve(_ context.Context, _ string) (Pass, error) {
 	if s.failuresLeft > 0 {
 		s.failuresLeft--
-		return Pass{}, errors.New("solver timeout")
+		return Pass{}, &solverError{cause: context.DeadlineExceeded, temporary: true}
 	}
 	return s.pass, nil
 }
 
 func TestRetryingSolverPassesAfterRetry(t *testing.T) {
 	inner := &flakySolver{failuresLeft: 2, pass: Pass{Cookie: "cf_clearance=abc", UserAgent: "ua"}}
-	solver := newRetryingSolver(inner, 3, 500*time.Millisecond)
+	solver := newRetryingSolver(inner, 3, time.Millisecond)
 
 	pass, err := solver.Solve(context.Background(), "https://example.com/")
 	if err != nil {
@@ -38,7 +37,7 @@ func TestRetryingSolverPassesAfterRetry(t *testing.T) {
 
 func TestRetryingSolverGivesUpAfterAllAttempts(t *testing.T) {
 	inner := &flakySolver{failuresLeft: 4}
-	solver := newRetryingSolver(inner, 3, 500*time.Millisecond)
+	solver := newRetryingSolver(inner, 3, time.Millisecond)
 
 	if _, err := solver.Solve(context.Background(), "https://example.com/"); err == nil {
 		t.Fatal("expected error after all attempts")

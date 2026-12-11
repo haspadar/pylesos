@@ -63,8 +63,8 @@ func serveCommand(args []string) error {
 	if *solverAttempts < 1 || *solverAttempts > 10 {
 		return fmt.Errorf("flare-solverr-attempts must be 1..10")
 	}
-	if *solverTimeout <= 0 {
-		return fmt.Errorf("flare-solverr-timeout must be positive")
+	if *solverTimeout < time.Millisecond {
+		return fmt.Errorf("flare-solverr-timeout must be at least 1ms")
 	}
 	if *solverBackoff < 0 {
 		return fmt.Errorf("flare-solverr-backoff must not be negative")
