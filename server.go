@@ -102,7 +102,14 @@ func writeJSON(w http.ResponseWriter, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-func serve(ctx context.Context, address string, headed, allowWildcard bool) error {
+type solverConfig struct {
+	baseURL  string
+	timeout  time.Duration
+	attempts int
+	backoff  time.Duration
+}
+
+func serve(ctx context.Context, address string, solver solverConfig, headed, allowWildcard bool) error {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return err
@@ -121,8 +128,13 @@ func serve(ctx context.Context, address string, headed, allowWildcard bool) erro
 	defer browser.Close()
 
 	policy := &hostPolicy{hosts: make(map[string]*hostState)}
+	plain := Fetcher(hostLimitedFetcher{next: retryFetcher{next: &PlainFetcher{Transport: transport}}, policy: policy})
+	if solver.baseURL != "" {
+		solverImpl := newFlareSolverr(solver.baseURL, solver.timeout)
+		plain = &cloudflaredFetcher{solver: newCachedPass(newRetryingSolver(solverImpl, solver.attempts, solver.backoff)), next: plain}
+	}
 	handler := &FetchHandler{
-		Plain:   hostLimitedFetcher{next: retryFetcher{next: &PlainFetcher{Transport: transport}}, policy: policy},
+		Plain:   plain,
 		Browser: hostLimitedFetcher{next: browser, policy: policy},
 	}
 	server := &http.Server{
@@ -131,7 +143,7 @@ func serve(ctx context.Context, address string, headed, allowWildcard bool) erro
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      65 * time.Second,
+		WriteTimeout:      305 * time.Second,
 		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    32 << 10,
 	}
