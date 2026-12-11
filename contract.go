@@ -13,11 +13,12 @@ import (
 )
 
 const (
-	maxInput    = 1 << 20
-	maxOutput   = 4 << 20
-	maxRequests = 8
-	maxSteps    = 16
-	maxResults  = 8
+	maxInput      = 1 << 20
+	maxOutput     = 4 << 20
+	maxRequests   = 8
+	maxSteps      = 16
+	maxResults    = 8
+	maxJSONSource = 16 << 20
 )
 
 type Operation struct {
@@ -125,8 +126,11 @@ func (o *Operation) validate() error {
 	}
 	switch o.Mode {
 	case "plain":
-		if len(o.Steps) > 0 || o.Results != nil || (o.Result != nil && *o.Result != (ResultSelection{})) {
-			return fmt.Errorf("plain does not accept steps or result selections")
+		if len(o.Steps) > 0 || (o.Result != nil && *o.Result != (ResultSelection{})) {
+			return fmt.Errorf("plain does not accept steps or result")
+		}
+		if o.Results != nil {
+			return o.validateSelections(nil)
 		}
 	case "browser":
 		return o.validateBrowser()
@@ -164,8 +168,12 @@ func (o Operation) validateBrowser() error {
 			names[m.SaveAs] = true
 		}
 	}
+	return o.validateSelections(names)
+}
+
+func (o Operation) validateSelections(sources map[string]bool) error {
 	if o.Results == nil {
-		return o.singleResult().validate(names, false)
+		return o.singleResult().validate(sources, false, o.Mode)
 	}
 	if o.Result != nil {
 		return fmt.Errorf("provide result or results, not both")
@@ -177,7 +185,7 @@ func (o Operation) validateBrowser() error {
 		if name == "" || len(name) > 64 {
 			return fmt.Errorf("invalid result name")
 		}
-		if err := selection.validate(names, true); err != nil {
+		if err := selection.validate(sources, true, o.Mode); err != nil {
 			return fmt.Errorf("result %q: %w", name, err)
 		}
 	}
@@ -191,7 +199,10 @@ func (o Operation) singleResult() ResultSelection {
 	return *o.Result
 }
 
-func (s ResultSelection) validate(sources map[string]bool, named bool) error {
+func (s ResultSelection) validate(sources map[string]bool, named bool, mode string) error {
+	if mode == "plain" && s.Type != "json_value" {
+		return fmt.Errorf("plain results only accept json_value")
+	}
 	if s.Type == "" && named {
 		return fmt.Errorf("result type is required")
 	}
@@ -212,8 +223,16 @@ func (s ResultSelection) validate(sources map[string]bool, named bool) error {
 			return fmt.Errorf("response_body requires a saved response")
 		}
 	case "json_value":
-		if !named || !sources[s.From] || s.Selector != "" || s.Pointer == nil || !validJSONPointer(*s.Pointer) {
-			return fmt.Errorf("json_value requires a named result, a saved response and a valid pointer")
+		if !named || s.Pointer == nil || !validJSONPointer(*s.Pointer) {
+			return fmt.Errorf("json_value requires a named result and a valid pointer")
+		}
+		if mode == "plain" {
+			if s.Selector != "" || s.From != "" {
+				return fmt.Errorf("plain json_value uses the final response body")
+			}
+		} else if (s.Selector == "") == (s.From == "") || len(s.Selector) > 1024 ||
+			(s.From != "" && !sources[s.From]) {
+			return fmt.Errorf("browser json_value requires a selector or a saved response")
 		}
 	default:
 		return fmt.Errorf("unknown result type")
@@ -227,4 +246,8 @@ func (r Request) body() []byte {
 		return []byte(s)
 	}
 	return r.Body
+}
+
+func emptyResponseStatus(status int) bool {
+	return status == http.StatusNoContent || status == http.StatusResetContent
 }

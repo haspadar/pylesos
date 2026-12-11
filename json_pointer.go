@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
+	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -19,41 +21,100 @@ func validJSONPointer(pointer string) bool {
 	return len(pointer) <= 1024 && jsonPointerSyntax.MatchString(pointer)
 }
 
-func readJSONPointer(body, pointer string) (json.RawMessage, error) {
-	if !jsontext.Value(body).IsValid() {
-		return nil, errors.New("captured body is not valid JSON")
+type jsonDocument struct{ body string }
+
+type contextJSONReader struct {
+	ctx context.Context
+	*strings.Reader
+}
+
+func (r contextJSONReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
 	}
-	decoder := json.NewDecoder(strings.NewReader(body))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, errors.New("captured body is not valid JSON")
+	return r.Reader.Read(p)
+}
+
+func (doc jsonDocument) decoder(ctx context.Context) *jsontext.Decoder {
+	return jsontext.NewDecoder(contextJSONReader{ctx, strings.NewReader(doc.body)})
+}
+
+func parseJSONDocument(ctx context.Context, body string) (jsonDocument, error) {
+	doc := jsonDocument{body: body}
+	decoder := doc.decoder(ctx)
+	if err := decoder.SkipValue(); err == nil {
+		if _, err := decoder.ReadToken(); errors.Is(err, io.EOF) {
+			return doc, nil
+		}
 	}
+	if err := ctx.Err(); err != nil {
+		return jsonDocument{}, err
+	}
+	return jsonDocument{}, errors.New("source is not valid JSON")
+}
+
+func (d jsonDocument) readPointer(ctx context.Context, pointer string) (json.RawMessage, error) {
+	decoder := d.decoder(ctx)
 	if pointer != "" {
 		for token := range strings.SplitSeq(pointer[1:], "/") {
-			var found bool
-			value, found = pointerMember(value, pointerUnescape.Replace(token))
-			if !found {
-				return nil, errMissingPath
+			if err := seekJSONMember(decoder, pointerUnescape.Replace(token)); err != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				return nil, err
 			}
 		}
 	}
-	return json.Marshal(value)
+	raw, err := decoder.ReadValue()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errMissingPath
+	}
+	// Marshal the raw value to apply the same escaping as the response encoder.
+	value, err := json.Marshal(json.RawMessage(raw))
+	if err != nil {
+		return nil, err
+	}
+	if len(value) > maxOutput {
+		return nil, errors.New("JSON value exceeds the result size limit")
+	}
+	return value, nil
 }
 
-func pointerMember(value any, token string) (any, bool) {
-	switch node := value.(type) {
-	case map[string]any:
-		item, found := node[token]
-		return item, found
-	case []any:
-		if token == "" || token[0] < '0' || token[0] > '9' || (token[0] == '0' && len(token) > 1) {
-			return nil, false
+func seekJSONMember(decoder *jsontext.Decoder, name string) error {
+	token, err := decoder.ReadToken()
+	if err != nil {
+		return errMissingPath
+	}
+	switch token.Kind() {
+	case '{':
+		for decoder.PeekKind() == '"' {
+			key, err := decoder.ReadToken()
+			if err != nil {
+				return errMissingPath
+			}
+			if key.String() == name {
+				return nil
+			}
+			if err := decoder.SkipValue(); err != nil {
+				return errMissingPath
+			}
 		}
-		index, err := strconv.Atoi(token)
-		if err == nil && index < len(node) {
-			return node[index], true
+	case '[':
+		index, err := strconv.Atoi(name)
+		if err != nil || index < 0 || strconv.Itoa(index) != name {
+			return errMissingPath
+		}
+		for offset := 0; decoder.PeekKind() != ']'; offset++ {
+			if offset == index {
+				return nil
+			}
+			if err := decoder.SkipValue(); err != nil {
+				return errMissingPath
+			}
 		}
 	}
-	return nil, false
+	return errMissingPath
 }

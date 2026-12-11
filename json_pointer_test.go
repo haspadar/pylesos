@@ -3,7 +3,12 @@ package main
 import "testing"
 
 func TestReadJSONPointer(t *testing.T) {
-	const document = `{"a/b":{"~thing":[null,9007199254740993]},"":false}`
+	const body = `{"a/b":{"~thing":[null,9007199254740993]},"":false}`
+	document, err := parseJSONDocument(t.Context(), body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	for _, test := range []struct {
 		path string
 		want string
@@ -11,17 +16,17 @@ func TestReadJSONPointer(t *testing.T) {
 		{"/a~1b/~0thing/0", "null"},
 		{"/a~1b/~0thing/1", "9007199254740993"},
 		{"/", "false"},
-		{"", `{"":false,"a/b":{"~thing":[null,9007199254740993]}}`},
+		{"", `{"a/b":{"~thing":[null,9007199254740993]},"":false}`},
 	} {
 		t.Run(test.path, func(t *testing.T) {
-			got, err := readJSONPointer(document, test.path)
+			got, err := document.readPointer(t.Context(), test.path)
 			if err != nil || string(got) != test.want {
 				t.Fatalf("got %s, error %v, want %s", got, err, test.want)
 			}
 		})
 	}
 	for _, path := range []string{"/missing", "/a~1b/~0thing/01", "/a~1b/~0thing/-", "/a~1b/~0thing/-1"} {
-		if _, err := readJSONPointer(document, path); err == nil {
+		if _, err := document.readPointer(t.Context(), path); err == nil {
 			t.Errorf("pointer %q unexpectedly resolved", path)
 		}
 	}
@@ -31,7 +36,7 @@ func TestReadJSONPointer(t *testing.T) {
 		}
 	}
 	for _, invalid := range []string{"{} {}", `{"phone":"123"} {}`, `{"x":1} garbage`, `{"item":1,"item":2}`} {
-		if _, err := readJSONPointer(invalid, ""); err == nil {
+		if _, err := parseJSONDocument(t.Context(), invalid); err == nil {
 			t.Errorf("invalid JSON %q unexpectedly accepted", invalid)
 		}
 	}
