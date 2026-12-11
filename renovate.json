@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "enabledManagers": ["gomod", "github-actions"],
+  "enabledManagers": ["gomod", "github-actions", "dockerfile", "custom.regex"],
   "automergeType": "pr",
   "platformAutomerge": false,
   "ignoreTests": false,
@@ -45,6 +45,32 @@
       "matchCurrentVersion": "!/^v?0\\./",
       "matchUpdateTypes": ["minor"],
       "automerge": true
+    },
+    {
+      "description": "Automerge base image digest and patch updates after checks pass",
+      "matchManagers": ["dockerfile"],
+      "matchUpdateTypes": ["digest", "patch"],
+      "automerge": true
+    },
+    {
+      "description": "Review the Go version and its build image together",
+      "matchManagers": ["gomod", "dockerfile"],
+      "matchPackageNames": ["go", "golang"],
+      "groupName": "Go toolchain",
+      "automerge": false
+    },
+    {
+      "description": "Automerge linter patch updates after checks pass",
+      "matchManagers": ["custom.regex"],
+      "matchUpdateTypes": ["patch", "digest"],
+      "automerge": true
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^Makefile$/", "/^\\.github\\/workflows\\/checks\\.yml$/"],
+      "matchStrings": ["# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+GOLANGCI_LINT_VERSION := (?<currentValue>\\S+)", "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+HADOLINT_IMAGE: \"hadolint/hadolint:(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""]
     }
   ]
 }

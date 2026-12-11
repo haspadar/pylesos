@@ -40,3 +40,23 @@ jobs:
             .coverage/coverage.html
           include-hidden-files: true
           if-no-files-found: error
+
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Получить код
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Проверить описание контейнера
+        env:
+          # renovate: datasource=docker depName=hadolint/hadolint
+          HADOLINT_IMAGE: "hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d"
+        run: |
+          docker run --rm -i "$HADOLINT_IMAGE" < Dockerfile
+          docker compose config --quiet
+      - name: Собрать образ
+        run: docker build --pull --check . && docker compose build --pull
+      - name: Проверить HTTP и Chromium
+        run: bash scripts/check-container.sh
