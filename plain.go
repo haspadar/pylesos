@@ -1,0 +1,91 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"strings"
+
+	"golang.org/x/net/publicsuffix"
+)
+
+type PlainFetcher struct{ Transport http.RoundTripper }
+
+func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
+	jar, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	if err != nil {
+		return Result{}, err
+	}
+	client := &http.Client{Transport: f.Transport, Jar: jar, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("too many redirects")
+		}
+		if !validURL(req.URL.String()) {
+			return fmt.Errorf("invalid redirect URL")
+		}
+		if !sameOrigin(req.URL, via[0].URL) {
+			// A different origin is outside the scope of the supplied credentials.
+			if req.Body != nil && req.Body != http.NoBody {
+				return http.ErrUseLastResponse
+			}
+			clear(req.Header)
+			req.Host = ""
+		}
+		return nil
+	}}
+	var result Result
+	for _, r := range o.Requests {
+		req, err := http.NewRequestWithContext(ctx, r.Method, r.URL, bytes.NewReader(r.body()))
+		if err != nil {
+			return Result{}, err
+		}
+		for k, v := range r.Headers {
+			if http.CanonicalHeaderKey(k) == "Host" {
+				req.Host = v
+			} else {
+				req.Header.Set(k, v)
+			}
+		}
+		raw := bytes.TrimSpace(r.Body)
+		if req.Header.Get("Content-Type") == "" && len(raw) > 0 && (raw[0] == '{' || raw[0] == '[') {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		response, err := client.Do(req)
+		if err != nil {
+			return Result{}, err
+		}
+		body, readErr := io.ReadAll(io.LimitReader(response.Body, maxOutput+1))
+		closeErr := response.Body.Close()
+		if readErr != nil {
+			return Result{}, readErr
+		}
+		if closeErr != nil {
+			return Result{}, closeErr
+		}
+		if len(body) > maxOutput {
+			return Result{}, fmt.Errorf("response exceeds %d bytes", maxOutput)
+		}
+		result = Result{Status: response.StatusCode, Headers: response.Header, Body: string(body)}
+	}
+	return result, nil
+}
+
+func sameOrigin(left, right *url.URL) bool {
+	return left.Scheme == right.Scheme &&
+		strings.EqualFold(left.Hostname(), right.Hostname()) &&
+		originPort(left) == originPort(right)
+}
+
+func originPort(target *url.URL) string {
+	if port := target.Port(); port != "" {
+		return port
+	}
+	if target.Scheme == "https" {
+		return "443"
+	}
+	return "80"
+}

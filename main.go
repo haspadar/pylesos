@@ -1,16 +1,27 @@
 package main
 
 import (
+	"context"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 )
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "serve" {
+		if err := serveCommand(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) != 3 || os.Args[1] != "fetch" {
-		fmt.Fprintln(os.Stderr, "Использование: pylesos fetch <url>")
+		fmt.Fprintln(os.Stderr, "Использование: pylesos fetch <url> или pylesos serve")
 		os.Exit(1)
 	}
 
@@ -32,4 +43,18 @@ func main() {
 	if copyErr != nil || closeErr != nil {
 		os.Exit(1)
 	}
+}
+
+func serveCommand(args []string) error {
+	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
+	address := flags.String("addr", "127.0.0.1:3030", "адрес HTTP-сервиса")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("лишние аргументы команды serve")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return serve(ctx, *address)
 }
