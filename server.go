@@ -102,13 +102,13 @@ func writeJSON(w http.ResponseWriter, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-func serve(ctx context.Context, address string, headed bool) error {
+func serve(ctx context.Context, address string, headed, allowWildcard bool) error {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return err
 	}
 	ip := net.ParseIP(host)
-	if host != "localhost" && (ip == nil || ip.IsUnspecified()) {
+	if host != "localhost" && (ip == nil || (ip.IsUnspecified() && !allowWildcard)) {
 		return errors.New("addr must name a loopback or explicit trusted interface IP")
 	}
 	defaultTransport, ok := http.DefaultTransport.(*http.Transport)

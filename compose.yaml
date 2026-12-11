@@ -1,0 +1,11 @@
+services:
+  pylesos:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:3030:3030"
+    shm_size: 256m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./docker/seccomp.json

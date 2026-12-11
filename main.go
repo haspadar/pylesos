@@ -48,6 +48,7 @@ func main() {
 func serveCommand(args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	address := flags.String("addr", "127.0.0.1:3030", "адрес HTTP-сервиса")
+	allowWildcard := flags.Bool("allow-wildcard", false, "разрешить привязку ко всем интерфейсам")
 	headed := flags.Bool("headed", false, "показывать окно Chromium для локальной отладки")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -57,5 +58,5 @@ func serveCommand(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return serve(ctx, *address, *headed)
+	return serve(ctx, *address, *headed, *allowWildcard)
 }

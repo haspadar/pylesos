@@ -1,20 +1,24 @@
-# pylesos
+# Pylesos
 
-pylesos is a local HTTP service that fetches a URL and returns its response or selected page content.
+Pylesos is a self-hosted HTTP API for fetching pages, chaining HTTP requests with shared cookies, and running scripted Chromium workflows.
 
-Use `plain` for ordinary HTTP requests and ordered request chains; use `browser` when a page needs JavaScript or page interaction.
+Use `plain` for HTTP requests and `browser` when you need JavaScript, page interaction, selected text, or a captured AJAX response.
 
-## Quick start
+## Quick start with Docker
 
-Requirements: Go 1.27.5; Chrome or Chromium is needed only for browser requests. Clone and start the service:
+With Docker Engine 28 or newer and Docker Compose v2, clone and start the service:
 
 ```sh
 git clone https://github.com/haspadar/pylesos.git
 cd pylesos
-go run . serve
+docker compose up --build -d
 ```
 
-The server listens on `127.0.0.1:3030`. In another terminal, fetch example.com over plain HTTP:
+The image includes headless Chromium. Compose publishes the API at `127.0.0.1:3030` on your machine.
+
+## First request
+
+Fetch example.com over plain HTTP:
 
 ```sh
 curl -sS http://127.0.0.1:3030/fetch \
@@ -41,7 +45,27 @@ curl -sS http://127.0.0.1:3030/fetch \
   }'
 ```
 
-The browser result has `"status":200` and `"body":"Example Domain"` (along with response headers). Browser mode starts Chrome on its first request, reuses it, and isolates each scenario's browser context. `--headed` opens a visible Chrome window for this recipe; add it when starting the service with `go run . serve --headed`. Without it, Chrome runs headless.
+The browser result has `"status":200` and `"body":"Example Domain"` (along with response headers). Browser mode starts Chrome on its first request, reuses it, and isolates each scenario's browser context.
+
+## Run without Compose
+
+From the repository directory, build the image and run it in the foreground:
+
+```sh
+docker build --pull -t pylesos .
+docker run --rm --init --shm-size=256m \
+  --cap-drop=ALL --security-opt no-new-privileges:true \
+  --security-opt seccomp=./docker/seccomp.json \
+  -p 127.0.0.1:3030:3030 pylesos
+```
+
+The container runs as a non-root user. The included seccomp profile is based on [Moby’s default profile](https://github.com/moby/profiles/blob/a0fa70805f742f7da15b367770d802ea2a86c68b/seccomp/default.json) and allows Chromium to create the namespaces used by its sandbox. See the [profile license](docker/LICENSE.seccomp).
+
+For Compose, use `docker compose logs -f pylesos` to follow logs and `docker compose down` to stop. Rebuild with `docker compose build --pull --no-cache` to pick up Debian security updates, then run `docker compose up -d`.
+
+## Run from source
+
+With Go 1.27.5 installed, run `go run . serve`. Install Chrome or Chromium to use browser mode. For a visible browser window during local debugging, run `go run . serve --headed`.
 
 The standalone command `go run . fetch <url>` makes a direct GET and writes the response body to stdout.
 
@@ -119,7 +143,7 @@ The default bind is `127.0.0.1:3030`. The API has no authentication. To listen o
 go run . serve --addr 192.0.2.10:3030
 ```
 
-Unspecified addresses such as `0.0.0.0` and `::` are rejected. Restrict any non-loopback listener to trusted clients at the network level; do not expose the service to untrusted networks.
+Unspecified addresses require an explicit `--allow-wildcard` flag. The image uses it to accept traffic on the container interface; the Compose port mapping restricts host access to loopback. For container-to-container calls, attach only trusted services to the network. The API can make outbound requests on behalf of callers, so keep it off public and untrusted networks.
 
 ## Checks
 
@@ -136,6 +160,8 @@ PYLESOS_REQUIRE_CHROME=1 make check
 ```
 
 Coverage reports are written to `.coverage/coverage.out` and `.coverage/coverage.html`; there is no coverage threshold. GitHub Actions runs `make check` on pull requests and pushes to `main` on `ubuntu-24.04`, with Chrome installed and `PYLESOS_REQUIRE_CHROME=1`.
+
+The container CI job runs Hadolint, validates Compose, builds the image, and exercises both transports against a local fixture. To lint locally, run `hadolint Dockerfile` and `docker compose config --quiet`.
 
 ## Architecture
 
