@@ -22,13 +22,14 @@ const (
 )
 
 type Operation struct {
-	Mode      string           `json:"mode"`
-	Request   *Request         `json:"request,omitempty"`
-	Requests  []Request        `json:"requests,omitempty"`
-	Steps     []Step           `json:"steps,omitempty"`
-	Result    *ResultSelection `json:"result,omitempty"`
-	Results   namedSelections  `json:"results,omitempty"`
-	TimeoutMS int              `json:"timeout_ms,omitempty"`
+	Mode         string           `json:"mode"`
+	BodyEncoding string           `json:"body_encoding,omitempty"`
+	Request      *Request         `json:"request,omitempty"`
+	Requests     []Request        `json:"requests,omitempty"`
+	Steps        []Step           `json:"steps,omitempty"`
+	Result       *ResultSelection `json:"result,omitempty"`
+	Results      namedSelections  `json:"results,omitempty"`
+	TimeoutMS    int              `json:"timeout_ms,omitempty"`
 }
 type namedSelections map[string]ResultSelection
 
@@ -65,12 +66,13 @@ type ResultSelection struct {
 	Pointer  *string `json:"pointer,omitempty"`
 }
 type Result struct {
-	Status      int                        `json:"status"`
-	Headers     http.Header                `json:"headers"`
-	Body        string                     `json:"body"`
-	Results     map[string]json.RawMessage `json:"results,omitempty"`
-	upstreamURL string
-	recovery    map[string]fetchOutcome
+	Status       int                        `json:"status"`
+	Headers      http.Header                `json:"headers"`
+	Body         string                     `json:"body"`
+	BodyEncoding string                     `json:"body_encoding,omitempty"`
+	Results      map[string]json.RawMessage `json:"results,omitempty"`
+	upstreamURL  string
+	recovery     map[string]fetchOutcome
 }
 type Fetcher interface {
 	Fetch(context.Context, Operation) (Result, error)
@@ -105,6 +107,14 @@ func (r *Request) validate() error {
 func (o *Operation) validate() error {
 	if o.Mode == "" {
 		o.Mode = "plain"
+	}
+	if o.BodyEncoding != "" {
+		if o.BodyEncoding != "base64" {
+			return fmt.Errorf("body_encoding must be base64")
+		}
+		if o.Mode != "plain" || o.Results != nil {
+			return fmt.Errorf("body_encoding requires a single-result plain operation")
+		}
 	}
 	if o.TimeoutMS == 0 {
 		o.TimeoutMS = 10000

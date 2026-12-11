@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -102,7 +103,12 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 				return parsed.readPointer(ctx, *selection.Pointer)
 			})
 		}
-		result.Body = string(body)
+		if o.BodyEncoding == "base64" && index == len(o.Requests)-1 {
+			result.Body = base64.StdEncoding.EncodeToString(body)
+			result.BodyEncoding = "base64"
+		} else {
+			result.Body = string(body)
+		}
 	}
 	return result, nil
 }
