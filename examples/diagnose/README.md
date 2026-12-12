@@ -42,7 +42,7 @@ Exit 0 means every requested case ran and passed. Exit 1 means an invalid plan, 
 
 ## Optional reference curl
 
-Add a case with `"transport":"curl"` and a plain Operation, then explicitly pass `--enable-curl`. The installed curl runs with TLS validation, its default TLS/UA/headers and supplied ordinary headers; `.curlrc` and environment proxies are disabled. The same PlainFetcher owns cookies, redirects, limits and JSON extraction. The reference does not support `idle_timeout_ms`. Final headers are observed before body completion, informational 1xx are skipped, and raw transfer framing is decoded once by the shared HTTP reader. Output is bounded by the plain binary limit plus HTTP header allowance
+Add a case with `"transport":"curl"` and a plain Operation, then explicitly pass `--enable-curl`. The installed curl runs with TLS validation, its default TLS/UA/headers and supplied ordinary headers; `.curlrc` and environment proxies are disabled. The same PlainFetcher owns cookies, redirects, limits and JSON extraction. The reference does not support `idle_timeout_ms`. Final headers are observed before body completion, informational 1xx are skipped, HTTP/2 and HTTP/3 dump versions are normalized for parsing without changing protocol negotiation, and raw transfer framing is decoded once by the shared HTTP reader. Output is bounded by the plain binary limit plus HTTP header allowance
 
 Curl is a comparison transport, not a portable Hobot mode. It cannot be exported as a plain Operation. Use a passing plain/browser case for export
 

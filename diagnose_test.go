@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -386,5 +387,35 @@ func TestDiagnoseJSONNumberNotation(t *testing.T) {
 		if (status == "pass") != tc.pass {
 			t.Fatalf("actual=%s expected=%s status=%s", tc.actual, tc.expected, status)
 		}
+	}
+}
+
+func TestDiagnoseCurlKeepsHTTP2Refusal(t *testing.T) {
+	version, err := exec.Command("curl", "--version").Output()
+	if err != nil || !strings.Contains(string(version), "HTTP2") {
+		t.Skip("curl без HTTP/2")
+	}
+	var hits atomic.Int32
+	target := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor != 2 {
+			t.Errorf("ожидался HTTP/2: %s", r.Proto)
+		}
+		hits.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, "denied")
+	}))
+	target.EnableHTTP2 = true
+	target.StartTLS()
+	defer target.Close()
+	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: target.Certificate().Raw})
+	path := filepath.Join(t.TempDir(), "fixture-ca.pem")
+	if err := os.WriteFile(path, certificate, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CURL_CA_BUNDLE", path)
+	cases := diagnosticCases(t, `{"cases":[{"name":"h2","transport":"curl","operation":{"request":{"url":"`+target.URL+`"}},"check":{"status":200,"contains":"ok"}},{"name":"later","transport":"curl","operation":{"request":{"url":"`+target.URL+`"}},"check":{"status":200,"contains":"ok"}}]}`, proxyRoutes{})
+	report := diagnosticTestRun(t, proxyRoutes{}).execute(context.Background(), cases)
+	if hits.Load() != 1 || len(report.Cases) != 1 || report.StopReason != "refusal" || report.Cases[0].SourceStatus != 403 {
+		t.Fatalf("hits=%d %+v", hits.Load(), report)
 	}
 }

@@ -50,6 +50,22 @@ func (t diagnosticCurlTransport) RoundTrip(req *http.Request) (*http.Response, e
 	}
 	reader := bufio.NewReader(io.LimitReader(pipe, defaultPlainBase64Limit+(64<<10)))
 	for i := 0; i < 16; i++ {
+		// curl's HTTP/2 and HTTP/3 dump uses "HTTP/2" / "HTTP/3".
+		// net/http's HTTP message parser requires the equivalent dotted version.
+		line, readErr := reader.ReadString('\n')
+		if readErr != nil {
+			_ = pipe.Close()
+			_ = command.Process.Kill()
+			_ = command.Wait()
+			return nil, errors.New("заголовки curl не прочитаны")
+		}
+		if strings.HasPrefix(line, "HTTP/2 ") {
+			line = "HTTP/2.0 " + strings.TrimPrefix(line, "HTTP/2 ")
+		}
+		if strings.HasPrefix(line, "HTTP/3 ") {
+			line = "HTTP/3.0 " + strings.TrimPrefix(line, "HTTP/3 ")
+		}
+		reader = bufio.NewReader(io.MultiReader(strings.NewReader(line), reader))
 		response, err := http.ReadResponse(reader, req)
 		if err != nil {
 			_ = pipe.Close()

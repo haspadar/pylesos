@@ -25,6 +25,7 @@ type diagnosticResult struct {
 	Transport          string          `json:"transport"`
 	Route              string          `json:"route"`
 	Configuration      Operation       `json:"configuration"`
+	ReferenceEndpoint  string          `json:"reference_endpoint,omitempty"`
 	Defaults           string          `json:"transport_defaults"`
 	SourceStatus       int             `json:"source_status"`
 	ClientStatus       string          `json:"client_status"`
@@ -99,6 +100,8 @@ func (r diagnosticRun) executeCase(parent context.Context, c diagnosticCase) (di
 	case "curl":
 		item.Defaults = "curl: штатная проверка TLS и headers/UA; .curlrc и proxy окружения отключены"
 	case "flaresolverr":
+		item.Route = "solver-owned"
+		item.ReferenceEndpoint = diagnosticURL(r.solver)
 		item.Defaults = "FlareSolverr: собственные TLS/headers/UA/маршрут; цепочка редиректов недоступна"
 	}
 	refused = refused || result.Status == 401 || result.Status == 403 || strings.EqualFold(result.Headers.Get("Cf-Mitigated"), "challenge") || trace.challenge(result.Body)
@@ -251,6 +254,11 @@ func writeDiagnosticReport(out io.Writer, report diagnosticReport, asJSON bool) 
 		}
 		if _, err = fmt.Fprintf(out, "  Конфигурация: %s\n  Транспорт: %s\n", config, item.Defaults); err != nil {
 			return err
+		}
+		if item.ReferenceEndpoint != "" {
+			if _, err = fmt.Fprintf(out, "  Эталонный endpoint: %s\n", item.ReferenceEndpoint); err != nil {
+				return err
+			}
 		}
 		if !item.RedirectsAvailable {
 			if _, err = fmt.Fprintln(out, "  Цепочка ответов недоступна"); err != nil {
