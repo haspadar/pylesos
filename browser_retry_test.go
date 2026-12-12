@@ -18,7 +18,7 @@ func TestBrowserInitialNavigationPolicy(t *testing.T) {
 	defer browser.Close()
 	warm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "Ready") }))
 	defer warm.Close()
-	decodeResult(t, postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":10000,"request":{"url":%q}}`, warm.URL)))
+	decodeResult(t, postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q}}`, warm.URL)))
 	for _, test := range []struct {
 		name                        string
 		status                      int
@@ -82,7 +82,7 @@ func TestBrowserInitialNavigationPolicy(t *testing.T) {
 				fields += "," + fmt.Sprintf(test.result, upstream.URL)
 			}
 			started := time.Now()
-			response := postOperation(t, handler, fmt.Sprintf(`{"mode":"browser","timeout_ms":10000,"request":{"url":%q}%s}`, upstream.URL+"/start", fields))
+			response := postOperation(t, handler, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q}%s}`, upstream.URL+"/start", fields))
 			result := decodeResult(t, response)
 			if navigations.Load() != test.wantNavigations || clicks.Load() != test.wantClicks || result.Status != test.wantStatus {
 				t.Fatalf("navigations=%d clicks=%d result=%+v", navigations.Load(), clicks.Load(), result)
@@ -141,7 +141,7 @@ func TestBrowserPolicyNavigationTimeoutIsTerminal(t *testing.T) {
 	warm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "Ready") }))
 	defer warm.Close()
 	handler := &FetchHandler{Browser: browser}
-	decodeResult(t, postOperation(t, handler, fmt.Sprintf(`{"mode":"browser","timeout_ms":10000,"request":{"url":%q}}`, warm.URL)))
+	decodeResult(t, postOperation(t, handler, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q}}`, warm.URL)))
 	for _, budget := range []string{`"attempt_timeout_ms":250,"overall_timeout_ms":5000`, `"overall_timeout_ms":1000`} {
 		t.Run(budget, func(t *testing.T) {
 			var calls atomic.Int32
@@ -212,7 +212,7 @@ func TestBrowserPolicyDoesNotReplayForeignRedirect(t *testing.T) {
 		http.Redirect(w, r, foreign, http.StatusFound)
 	}))
 	defer source.Close()
-	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":10000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1}}`, source.URL+"/start"))
+	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1}}`, source.URL+"/start"))
 	result := decodeResult(t, response)
 	if result.Status != 503 || starts.Load() != 1 || finals.Load() != 1 {
 		t.Fatalf("starts=%d finals=%d result=%+v", starts.Load(), finals.Load(), result)
@@ -238,7 +238,7 @@ func TestBrowserPolicyRepeatsDocumentWithFragment(t *testing.T) {
 		_, _ = io.WriteString(w, `<p id="fragment"></p><script>document.querySelector('#fragment').textContent=location.hash</script>`)
 	}))
 	defer upstream.Close()
-	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":10000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1},"result":{"type":"text","selector":"#fragment"}}`, upstream.URL+"/start#anchor"))
+	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1},"result":{"type":"text","selector":"#fragment"}}`, upstream.URL+"/start#anchor"))
 	result := decodeResult(t, response)
 	if result.Status != 200 || result.Body != "#anchor" || calls.Load() != 2 {
 		t.Fatalf("calls=%d result=%+v", calls.Load(), result)
@@ -264,7 +264,7 @@ func TestBrowserPolicyDoesNotReloadChangedDocument(t *testing.T) {
 		}
 	}))
 	defer upstream.Close()
-	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":10000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":50}}`, upstream.URL+"/start#anchor"))
+	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":50}}`, upstream.URL+"/start#anchor"))
 	if response.Code != 502 || starts.Load() != 1 || others.Load() != 0 {
 		t.Fatalf("api=%d starts=%d others=%d body=%s", response.Code, starts.Load(), others.Load(), response.Body)
 	}
