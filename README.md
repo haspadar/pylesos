@@ -200,6 +200,40 @@ Plain HTTP retries a single bodyless GET or HEAD once after 250 ms on a temporar
 
 Three consecutive temporary failures attributed to the requested host in single-request operations without browser steps open the circuit for that host and outbound route for 30 seconds. After that, one operation can probe recovery. A chain updates each recovering host from the last attributable outcome in that chain. A saturated host or open circuit returns service HTTP 503 with an `error` field. An upstream 503 still appears in the fetch result's `status` field.
 
+### Explicit plain retry policy
+
+Hobot executes the complete retry loop. Send one operation with one bodyless GET or HEAD; the client supplies parameters and receives its final outcome. Policies on POST, other methods, request chains, Cloudflare solving or Chromium return HTTP 400. A single-entry `requests` array is eligible too.
+
+| Field | Values and default | Scope |
+| --- | --- | --- |
+| `retry` | Boolean; omission/true retains one legacy retry, false returns the first outcome | Mutually exclusive with `retry_policy` |
+| `retry_policy.attempts` | Required integer 1..10, includes the first attempt | Replaces the legacy retry count |
+| `retry_policy.backoff_ms` | Required integer 1..30000 | First retry delay |
+| `retry_policy.max_backoff_ms` | Integer backoff_ms..30000; default 30000 | Ceiling on doubled delays, no jitter |
+| `retry_policy.statuses` | Unique array of HTTP 500..599; default [502,503,504] | Explicit [500] enables HTTP 500; [] retries transport failures only |
+| `timeout_ms` | Existing integer 1..300000; omission/zero defaults to 10000 | Overall operation deadline, including all retries |
+| `overall_timeout_ms` | Integer 1..1800000; policy required | Explicit larger/smaller overall budget; conflicts with any explicit timeout_ms |
+| `attempt_timeout_ms` | Integer 1..300000; policy required; omitted means no separate attempt timer | Caps each attempt, including headers and body, inside the overall deadline |
+| `idle_timeout_ms` | Existing integer 0..300000; default 0 | Transport-entry to complete headers, then nonempty body reads; resets per exchange |
+
+Precedence: the caller's cancellation always stops work; the overall deadline bounds admission, all attempts and backoff. Within an attempt the earliest of overall, attempt and idle expiry wins. The policy replaces the implicit retry; omission of the policy preserves `retry` behavior. `overall_timeout_ms` selects the overall deadline only when supplied, without redefining `timeout_ms` or relaxing its limit. New policy/budget fields reject null, wrong types, unknown fields and conflicting options; attempts/backoff_ms are required even when attempts is 1. New budget fields reject zero. Short totals and attempt limits greater than the total are accepted deliberately: the overall deadline still wins.
+
+```json
+{
+  "request": {"url": "https://files.example.invalid/export"},
+  "retry_policy": {"attempts": 3, "backoff_ms": 500, "statuses": [500, 502, 503, 504]},
+  "overall_timeout_ms": 365000,
+  "attempt_timeout_ms": 120000,
+  "idle_timeout_ms": 30000
+}
+```
+
+Three full 120-second attempts and 500/1000ms delays need 361500ms before admission and processing overhead. Reserve that overhead explicitly, as in the 365000ms example; the former 300000ms total cannot hold that schedule. The server extends the response write deadline for this operation only, with a five-second response margin. The 30-minute overall ceiling bounds opt-in operations; proxy/client HTTP timeouts must also allow the chosen budget.
+
+A policy retries configured 5xx and temporary transport failures (including attempt/idle timeouts, premature EOF, reset, refusal and temporary DNS errors). Completed 403/429, unlisted statuses, responses carrying Retry-After or Cf-Mitigated, errors after a terminal HTTP refusal, and failures on a different redirected host are terminal. Retry-After is neither slept nor interpreted. No proxy rotation, challenge replay, POST replay or browser replay is added. Existing host admission, pacing and circuit outcome accounting remain per operation.
+
+Delays are `min(backoff_ms * 2^retry_index, max_backoff_ms)`. If a next delay cannot fit before the overall deadline, Hobot returns the last outcome immediately. Cancellation/overall expiry during a running attempt or a scheduled delay returns a service error. Count exhaustion returns the final upstream response (API 200 with its `status`, headers and existing body/result format), or the final transport error (API 502; timeouts 504), with no extra implicit attempt. See the [runnable local 500/500/200 example](examples/retry-policy/).
+
 ### Cloudflare bypass
 
 A plain request can solve Cloudflare before fetching: set `"cloudflare": true` on the request. Hobot earns the pass through an external FlareSolverr-compatible service, caches it (the `cf_clearance` cookie and User-Agent) per host, and applies it as `Cookie` and `User-Agent` headers. Each protected outgoing request drops its host pass on a network failure or a 403/`Cf-Mitigated` response, including intermediate requests in a chain. Caller cancellation and result processing errors (such as invalid JSON or a body limit) preserve the pass. Browser mode rejects the flag.

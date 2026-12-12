@@ -44,9 +44,43 @@ A three-second body transfer succeeds when reads arrive less than one second apa
 
 The first phase waits for complete response headers from transport entry, including connect and request transmission. Partial headers do not reset it. Body timing observes nonempty transport reads, before automatic gzip decompression with the standard HTTP transport. Redirects and each chain request restart the idle interval while keeping the overall deadline and proxy. See [phase precision and retry rules](README.md#independent-overall-and-idle-limits).
 
-## Let the client own retries
+## Preserve default retry behavior
 
-Use top-level `"retry": false` in a plain operation to return the first outcome. Omission and `true` retain the existing bounded retry policy; they do not enable retries for chains, writes, HTTP 403/challenge refusals or browser scenarios. Explicit browser `retry`, null and non-booleans return API HTTP 400. Plain chains accept the option without being replayed. Upstream 503 remains API HTTP 200 with `status: 503` and the existing response format, including the single-result fallback for named selections on upstream refusal. Host policies, solving and the assigned proxy remain unchanged. See the [runnable example](examples/retry-control/).
+Omit both `retry` and `retry_policy` to retain one retry after 250ms for an eligible bodyless plain GET/HEAD on temporary transport failures or HTTP 502/503/504. HTTP 500 is terminal. `retry:true` is equivalent; `retry:false` returns the first outcome. Chains and browser scenarios are never replayed.
+
+```json
+{"request":{"url":"https://files.example.invalid/export"},"timeout_ms":10000}
+```
+
+## Control attempts and delay
+
+Send one API operation; Hobot performs all upstream attempts:
+
+```json
+{
+  "request":{"url":"https://files.example.invalid/export"},
+  "retry_policy":{"attempts":3,"backoff_ms":500,"statuses":[500,502,503,504]},
+  "attempt_timeout_ms":120000,
+  "idle_timeout_ms":30000,
+  "overall_timeout_ms":365000
+}
+```
+
+The attempts include the first; delays are 500ms and 1000ms, capped by max_backoff_ms (default 30000). Statuses default to [502,503,504]; use [] for transport failures only. The total includes admission, attempts and delays; 361500ms covers three full 120-second attempts plus delays before overhead. The 365000ms total reserves some overhead and the separate 30-second idle timer detects upstream silence. Earlier cancellation or any shorter deadline can prevent later attempts. No extra implicit retry follows exhaustion, no exit changes during retries, and Retry-After/403/429/challenge refusals are terminal. See [field constraints and precedence](README.md#explicit-plain-retry-policy) and the [runnable local upstream fixture](examples/retry-policy/).
+
+## One attempt per parallel batch item
+
+For independent concurrent downloads, send a separate operation per item with `retry:false`:
+
+```json
+{"retry":false,"request":{"url":"https://files.example.invalid/file-a"}}
+```
+
+```json
+{"retry":false,"request":{"url":"https://files.example.invalid/file-b"}}
+```
+
+The client may send these API calls concurrently; each is one upstream attempt. Alternatively set `retry_policy:{"attempts":1,"backoff_ms":500}` without `retry`. Do not put batch items in `requests`: that field is a sequential chain. Check the API HTTP code separately from the result's upstream status. See [retry control](examples/retry-control/).
 
 ## Parallel file downloads
 
