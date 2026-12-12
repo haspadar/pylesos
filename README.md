@@ -40,20 +40,28 @@ The response is JSON with the upstream status, headers, and body. For example, i
 {"status":200,"headers":{"Content-Type":["text/html"]},"body":"<!doctype html>..."}
 ```
 
-To load the page in Chrome and return the visible text of its heading, wait for the heading to appear:
+For a reproducible browser example, use the included local page, which contains
+an `h1`. With a native Hobot (`go run . serve`), start its fixture in another
+terminal:
+
+```sh
+python3 -m http.server 8081 --bind 127.0.0.1 --directory examples/browser-navigation-retry/site
+```
+
+Then wait for its heading and return the visible text:
 
 ```sh
 curl -sS http://127.0.0.1:3030/fetch \
   -H 'Content-Type: application/json' \
   -d '{
     "mode": "browser",
-    "request": {"url": "https://example.com"},
+    "request": {"url": "http://127.0.0.1:8081/"},
     "steps": [{"action": "wait_for", "selector": "h1"}],
     "result": {"type": "text", "selector": "h1"}
   }'
 ```
 
-The browser result has `"status":200` and `"body":"Example Domain"` (along with response headers). Browser mode starts Chrome on its first request, reuses it, and isolates each scenario's browser context.
+The browser result has `"status":200` and `"body":"Browser fixture"` (along with response headers). Browser mode starts Chrome on its first request, reuses it, and isolates each scenario's browser context. The fixture URL above is for native Hobot: a container's loopback points to the container itself. The [container check](scripts/check-container.sh) runs both transports against its own local fixture.
 
 ## Run without Compose
 
@@ -196,13 +204,13 @@ The service shares a per-host operation limit between plain HTTP and Chromium. I
 
 Plain operations accept the optional top-level boolean `retry`. Omission or `true` preserves the existing retry policy; `false` skips only the additional retryFetcher attempt. Null and non-boolean values return API HTTP 400. Browser mode rejects an explicit `retry` (including `true`); plain chains accept it but are never replayed. A single entry in `requests` retains the same eligibility as `request`. This option does not change host admission, pacing, breakers, providers, Chromium or solver retries, 429/Retry-After handling, or route affinity, and never switches proxies. HTTP 403 and `Cf-Mitigated` refusals are not automatically retried. The response retains the upstream `status`, headers and existing response format (including base64 and the single-result fallback for upstream refusals with named selections); upstream 503 still returns API HTTP 200. See the [runnable example](examples/retry-control/).
 
-Plain HTTP retries a single bodyless GET or HEAD once after 250 ms on a temporary network failure or upstream 502, 503, or 504. The same operation deadline applies to both attempts. A response with `Retry-After` or `Cf-Mitigated` is returned immediately. Request chains, browser scenarios, and responses from a different host are never replayed.
+Plain HTTP retries a single bodyless GET or HEAD once after 250 ms on a temporary network failure or upstream 502, 503, or 504. The same operation deadline applies to both attempts. A response with `Retry-After` or `Cf-Mitigated` is returned immediately. Request chains, browser scenarios without an explicit navigation policy, and responses from a different host are never replayed.
 
 Three consecutive temporary failures attributed to the requested host in single-request operations without browser steps open the circuit for that host and outbound route for 30 seconds. After that, one operation can probe recovery. A chain updates each recovering host from the last attributable outcome in that chain. A saturated host or open circuit returns service HTTP 503 with an `error` field. An upstream 503 still appears in the fetch result's `status` field.
 
 ### Explicit plain retry policy
 
-Hobot executes the complete retry loop. Send one operation with one bodyless GET or HEAD; the client supplies parameters and receives its final outcome. Policies on POST, other methods, request chains, Cloudflare solving or Chromium return HTTP 400. A single-entry `requests` array is eligible too.
+Hobot executes the complete retry loop. Send one operation with one bodyless GET or HEAD; the client supplies parameters and receives its final outcome. Policies on POST, other methods, request chains or Cloudflare solving return HTTP 400. Browser GET operations accept the same policy for initial navigation only, as described below. A single-entry `requests` array is eligible too.
 
 | Field | Values and default | Scope |
 | --- | --- | --- |
@@ -230,13 +238,32 @@ Precedence: the caller's cancellation always stops work; the overall deadline bo
 
 Three full 120-second attempts and 500/1000ms delays need 361500ms before admission and processing overhead. Reserve that overhead explicitly, as in the 365000ms example; the former 300000ms total cannot hold that schedule. The server extends the response write deadline for this operation only, with a five-second response margin. The 30-minute overall ceiling bounds opt-in operations; proxy/client HTTP timeouts must also allow the chosen budget.
 
-A policy retries configured 5xx and temporary transport failures (including attempt/idle timeouts, premature EOF, reset, refusal and temporary DNS errors). HTTP 429 requires explicit inclusion in `statuses`; omission and legacy `retry` never retry it. Completed 403, unlisted statuses, Cf-Mitigated, errors after a terminal HTTP refusal, and failures on a different redirected host remain terminal. For every status other than opted-in 429, Retry-After still prevents replay. No proxy rotation, challenge replay, POST replay or browser replay is added.
+A policy retries configured 5xx and temporary transport failures (including attempt/idle timeouts, premature EOF, reset, refusal and temporary DNS errors). HTTP 429 requires explicit inclusion in `statuses`; omission and legacy `retry` never retry it. Completed 403, unlisted statuses, Cf-Mitigated, errors after a terminal HTTP refusal, and failures on a different redirected host remain terminal. For every status other than opted-in 429, Retry-After still prevents replay. No proxy rotation, challenge replay, POST replay or browser scenario replay is added.
 
 For opted-in 429, Hobot waits for the greater of exponential backoff and Retry-After: a nonnegative integer in seconds or an HTTP date. A past date or zero still respects backoff and host pacing. `max_backoff_ms` caps only exponential backoff: it never shortens a server-requested pause. If the pause exceeds the fixed local limit of 30 seconds or cannot fit the remaining overall deadline, Hobot returns the original 429 with its headers and body. Missing Retry-After uses at least one second; malformed, empty or multiple Retry-After values fail closed with the original 429. Cancellation interrupts waiting. Attempt timeouts cover attempts, while the overall deadline covers admission, waiting and attempts.
 
 One route, host lease and shared attempt count cover the entire operation. Policies explicitly including 429 also pass every additional attempt through the shared per-host pacer; they retain the slot throughout waiting. Existing policies without 429 retain their pacing and circuit accounting. Exhaustion returns the last outcome without an extra implicit retry. Run `go run ./examples/retry-policy -rate-limit` against a native local server for a single API call that receives 429, waits at least one second, then recovers to 200.
 
 Delays are `min(backoff_ms * 2^retry_index, max_backoff_ms)`. If a next delay cannot fit before the overall deadline, Hobot returns the last outcome immediately. Cancellation/overall expiry during a running attempt or a scheduled delay returns a service error. Count exhaustion returns the final upstream response (API 200 with its `status`, headers and existing body/result format), or the final transport error (API 502; timeouts 504), with no extra implicit attempt. See the [runnable local 500/500/200 example](examples/retry-policy/).
+
+### Initial browser navigation retries
+
+Browser operations may opt into the same `retry_policy` for an initial GET URL
+that is safe to repeat. The loop ends at successful navigation, before any steps.
+Only completed initial HTTP responses selected by `statuses` may retry; navigation
+errors and timeouts are terminal. Clicks, later navigations, captured responses,
+steps and extraction never cause replay. Exhaustion returns the last initial
+document's status, headers and HTML without executing steps. Omission preserves
+one navigation, and the boolean `retry` remains plain-only.
+
+`attempt_timeout_ms` caps each initial navigation, including its load event; it
+does not cap later steps or extraction. `overall_timeout_ms` covers startup,
+admission, all navigations, waiting, steps and extraction. Attempts retain one
+isolated browser context, cookies and proxy, and each additional navigation passes
+the shared host pacer. The existing policy bounds and refusal guards apply:
+foreign redirected hosts, 403 and any Cf-Mitigated header remain terminal;
+Retry-After prevents 5xx replay, while explicitly selected 429 uses the bounded
+waiting rules above. See the [generic request and regression command](examples/browser-navigation-retry/).
 
 ### Cloudflare bypass
 

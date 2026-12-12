@@ -71,7 +71,14 @@ func (f *BrowserFetcher) fetch(ctx context.Context, operation Operation, proxy s
 	}))
 	defer closeTab()
 	work, cancel := context.WithCancel(tab)
+	if deadline, ok := ctx.Deadline(); ok {
+		cancel()
+		work, cancel = context.WithDeadline(tab, deadline)
+	}
 	defer cancel()
+	if lease, ok := ctx.Value(retryLeaseKey{}).(hostLease); ok {
+		work = context.WithValue(work, retryLeaseKey{}, lease)
+	}
 	stopCancellation := context.AfterFunc(ctx, cancel)
 	defer stopCancellation()
 
@@ -135,24 +142,14 @@ func browse(ctx context.Context, operation Operation) (Result, error) {
 	if err := enableNetwork(ctx, request.Headers); err != nil {
 		return Result{}, err
 	}
-	document, err := watchDocument(ctx)
+	document, result, err := navigateInitially(ctx, operation)
 	if err != nil {
 		return Result{}, err
 	}
-	navigation, err := chromedp.RunResponse(ctx, chromedp.Navigate(request.URL))
-	if err != nil {
-		// Chromium aborts the new document when a navigation has no content.
-		result := document.emptyResult()
-		if result.Status != 0 {
-			return result, nil
-		}
-		return Result{}, err
+	if emptyResponseStatus(result.Status) {
+		return result, nil
 	}
-	if navigation == nil {
-		return Result{}, errors.New("navigation returned no HTTP response")
-	}
-	result := browserResponse(navigation)
-	if result.Status >= http.StatusBadRequest || result.Headers.Get("Cf-Mitigated") == "challenge" {
+	if result.Status >= http.StatusBadRequest || len(result.Headers.Values("Cf-Mitigated")) != 0 {
 		return readPage(ctx, result, ResultSelection{})
 	}
 
