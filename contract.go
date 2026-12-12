@@ -22,6 +22,7 @@ const (
 )
 
 type Operation struct {
+	Retry         optionalBool     `json:"retry,omitzero"`
 	Proxy         string           `json:"proxy,omitempty"`
 	Mode          string           `json:"mode"`
 	BodyEncoding  string           `json:"body_encoding,omitempty"`
@@ -33,6 +34,26 @@ type Operation struct {
 	TimeoutMS     int              `json:"timeout_ms,omitempty"`
 	IdleTimeoutMS int              `json:"idle_timeout_ms,omitempty"`
 }
+
+// optionalBool distinguishes an omitted option from an explicit boolean.
+type optionalBool struct {
+	value bool
+	set   bool
+}
+
+func (b *optionalBool) UnmarshalJSON(data []byte) error {
+	if !bytes.Equal(data, []byte("true")) && !bytes.Equal(data, []byte("false")) {
+		return fmt.Errorf("retry must be a boolean")
+	}
+	b.value = bytes.Equal(data, []byte("true"))
+	b.set = true
+	return nil
+}
+
+func (b optionalBool) MarshalJSON() ([]byte, error) {
+	return json.Marshal(b.value)
+}
+
 type namedSelections map[string]ResultSelection
 
 func (s *namedSelections) UnmarshalJSON(data []byte) error {
@@ -109,6 +130,9 @@ func (r *Request) validate() error {
 func (o *Operation) validate() error {
 	if o.Mode == "" {
 		o.Mode = "plain"
+	}
+	if o.Retry.set && o.Mode != "plain" {
+		return fmt.Errorf("retry requires plain mode")
 	}
 	if o.BodyEncoding != "" {
 		if o.BodyEncoding != "base64" {
