@@ -47,6 +47,9 @@ func main() {
 
 func serveCommand(args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
+	proxyFile := flags.String("proxy-config", "", "путь к JSON-конфигу прокси")
+	browserConcurrency := flags.Int("browser-concurrency", 1, "максимум одновременных заданий Chromium")
+	maxConcurrency := flags.Int("max-concurrency", 0, "максимум одновременных операций (0 — без общего лимита)")
 	address := flags.String("addr", "127.0.0.1:3030", "адрес HTTP-сервиса")
 	allowWildcard := flags.Bool("allow-wildcard", false, "разрешить привязку ко всем интерфейсам")
 	hostConcurrency := flags.Int("host-concurrency", defaultHostConcurrency, "максимум параллельных операций на исходный хост")
@@ -77,8 +80,20 @@ func serveCommand(args []string) error {
 	if *solverBackoff < 0 {
 		return fmt.Errorf("flare-solverr-backoff must not be negative")
 	}
+	config, err := loadProxyConfig(*proxyFile)
+	if err != nil {
+		return err
+	}
+	flags.Visit(func(option *flag.Flag) {
+		switch option.Name {
+		case "browser-concurrency":
+			config.BrowserConcurrency = browserConcurrency
+		case "max-concurrency":
+			config.MaxConcurrency = *maxConcurrency
+		}
+	})
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	solver := solverConfig{baseURL: *solverURL, timeout: *solverTimeout, attempts: *solverAttempts, backoff: *solverBackoff}
-	return serve(ctx, *address, solver, *headed, *allowWildcard, *hostConcurrency, *plainBase64Limit)
+	return serve(ctx, *address, solver, *headed, *allowWildcard, *hostConcurrency, *plainBase64Limit, config)
 }

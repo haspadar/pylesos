@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 )
 
@@ -21,11 +22,16 @@ type BrowserFetcher struct {
 	allocator context.Context
 	close     context.CancelFunc
 	slot      chan struct{}
+	startup   chan struct{}
 	browser   context.Context
 	stop      context.CancelFunc
 }
 
 func NewBrowserFetcher(executable string, headed bool) *BrowserFetcher {
+	return newBrowserFetcher(executable, headed, 1)
+}
+
+func newBrowserFetcher(executable string, headed bool, concurrency int) *BrowserFetcher {
 	options := append([]chromedp.ExecAllocatorOption(nil), chromedp.DefaultExecAllocatorOptions[:]...)
 	if headed {
 		options = append(options, chromedp.Flag("headless", false))
@@ -34,7 +40,7 @@ func NewBrowserFetcher(executable string, headed bool) *BrowserFetcher {
 		options = append(options, chromedp.ExecPath(executable))
 	}
 	allocator, closeAllocator := chromedp.NewExecAllocator(context.Background(), options...)
-	return &BrowserFetcher{allocator: allocator, close: closeAllocator, slot: make(chan struct{}, 1)}
+	return &BrowserFetcher{allocator: allocator, close: closeAllocator, slot: make(chan struct{}, concurrency), startup: make(chan struct{}, 1)}
 }
 
 func (f *BrowserFetcher) Close() {
@@ -42,17 +48,27 @@ func (f *BrowserFetcher) Close() {
 }
 
 func (f *BrowserFetcher) Fetch(ctx context.Context, operation Operation) (Result, error) {
+	return f.fetch(ctx, operation, "")
+}
+
+func (f *BrowserFetcher) fetch(ctx context.Context, operation Operation, proxy string) (Result, error) {
 	select {
 	case f.slot <- struct{}{}:
 		defer func() { <-f.slot }()
 	default:
 		return Result{}, errBrowserBusy
 	}
-	if err := f.start(ctx); err != nil {
+	browser, err := f.browserContext(ctx)
+	if err != nil {
 		return Result{}, err
 	}
 
-	tab, closeTab := chromedp.NewContext(f.browser, chromedp.WithNewBrowserContext())
+	tab, closeTab := chromedp.NewContext(browser, chromedp.WithNewBrowserContext(func(params *target.CreateBrowserContextParams) {
+		if proxy != "" {
+			params.ProxyServer = proxy
+			params.ProxyBypassList = "<-loopback>"
+		}
+	}))
 	defer closeTab()
 	work, cancel := context.WithCancel(tab)
 	defer cancel()
@@ -60,6 +76,28 @@ func (f *BrowserFetcher) Fetch(ctx context.Context, operation Operation) (Result
 	defer stopCancellation()
 
 	return browse(work, operation)
+}
+
+func (f *BrowserFetcher) browserContext(ctx context.Context) (context.Context, error) {
+	select {
+	case f.startup <- struct{}{}:
+		defer func() { <-f.startup }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if err := f.start(ctx); err != nil {
+		return nil, err
+	}
+	return f.browser, nil
+}
+
+type browserProxyFetcher struct {
+	browser *BrowserFetcher
+	proxy   string
+}
+
+func (f browserProxyFetcher) Fetch(ctx context.Context, operation Operation) (Result, error) {
+	return f.browser.fetch(ctx, operation, f.proxy)
 }
 
 func (f *BrowserFetcher) start(ctx context.Context) error {

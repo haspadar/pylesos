@@ -21,11 +21,16 @@ var (
 )
 
 type hostState struct {
+	active    int
+	nextStart time.Time
+	breakers  map[string]*hostBreaker
+}
+
+type hostBreaker struct {
 	active     int
 	failures   int
 	openUntil  time.Time
 	lastFailed time.Time
-	nextStart  time.Time
 	generation uint64
 	probing    bool
 }
@@ -38,6 +43,7 @@ type hostPolicy struct {
 
 type hostLease struct {
 	policy      *hostPolicy
+	route       string
 	generations map[string]uint64
 }
 
@@ -56,27 +62,33 @@ func (p *hostPolicy) limit() int {
 	return p.concurrency
 }
 
-func (p *hostPolicy) acquire(hosts map[string]struct{}, now time.Time) (hostLease, error) {
+func (p *hostPolicy) acquire(hosts map[string]struct{}, route string, now time.Time) (hostLease, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.prune(now, len(hosts))
-	if err := p.check(hosts, now); err != nil {
+	if err := p.check(hosts, route, now); err != nil {
 		return hostLease{}, err
 	}
 	generations := make(map[string]uint64, len(hosts))
 	for host := range hosts {
 		state := p.hosts[host]
 		if state == nil {
-			state = &hostState{}
+			state = &hostState{breakers: make(map[string]*hostBreaker)}
 			p.hosts[host] = state
 		}
 		state.active++
-		if !state.openUntil.IsZero() {
-			state.probing = true
+		breaker := state.breakers[route]
+		if breaker == nil {
+			breaker = &hostBreaker{}
+			state.breakers[route] = breaker
 		}
-		generations[host] = state.generation
+		breaker.active++
+		if !breaker.openUntil.IsZero() {
+			breaker.probing = true
+		}
+		generations[host] = breaker.generation
 	}
-	return hostLease{policy: p, generations: generations}, nil
+	return hostLease{policy: p, route: route, generations: generations}, nil
 }
 
 func (l hostLease) wait(ctx context.Context) error {
@@ -102,7 +114,7 @@ func (l hostLease) schedule(now time.Time) (time.Time, error) {
 	start := now
 	for host, generation := range l.generations {
 		state := l.policy.hosts[host]
-		if state.generation != generation {
+		if state.breakers[l.route].generation != generation {
 			return time.Time{}, errCircuitOpen
 		}
 		if state.nextStart.After(start) {
@@ -117,7 +129,7 @@ func (l hostLease) schedule(now time.Time) (time.Time, error) {
 	return start, nil
 }
 
-func (p *hostPolicy) check(hosts map[string]struct{}, now time.Time) error {
+func (p *hostPolicy) check(hosts map[string]struct{}, route string, now time.Time) error {
 	newHosts := 0
 	for host := range hosts {
 		state := p.hosts[host]
@@ -125,7 +137,7 @@ func (p *hostPolicy) check(hosts map[string]struct{}, now time.Time) error {
 			newHosts++
 			continue
 		}
-		if state.probing || now.Before(state.openUntil) {
+		if breaker := state.breakers[route]; breaker != nil && (breaker.probing || now.Before(breaker.openUntil)) {
 			return errCircuitOpen
 		}
 		if state.active >= p.limit() {
@@ -143,8 +155,13 @@ func (p *hostPolicy) prune(now time.Time, incoming int) {
 		return
 	}
 	for host, state := range p.hosts {
-		if state.active == 0 && !now.Before(state.lastFailed.Add(breakerCooldown)) &&
-			!now.Before(state.openUntil.Add(breakerCooldown)) && !now.Before(state.nextStart) {
+		for route, breaker := range state.breakers {
+			if breaker.active == 0 && !now.Before(breaker.lastFailed.Add(breakerCooldown)) &&
+				!now.Before(breaker.openUntil.Add(breakerCooldown)) {
+				delete(state.breakers, route)
+			}
+		}
+		if state.active == 0 && len(state.breakers) == 0 && !now.Before(state.nextStart) {
 			delete(p.hosts, host)
 		}
 	}
@@ -157,20 +174,25 @@ func (l hostLease) release(outcome fetchOutcome, recovery map[string]fetchOutcom
 	for host, generation := range l.generations {
 		state := l.policy.hosts[host]
 		state.active--
-		if generation == state.generation {
-			if state.probing && recovery != nil {
-				state.record(recovery[host], now)
+		breaker := state.breakers[l.route]
+		breaker.active--
+		if generation == breaker.generation {
+			if breaker.probing && recovery != nil {
+				breaker.record(recovery[host], now)
 			} else {
-				state.record(outcome, now)
+				breaker.record(outcome, now)
 			}
 		}
-		if state.active == 0 && state.failures == 0 && !now.Before(state.nextStart) {
+		if breaker.active == 0 && breaker.failures == 0 {
+			delete(state.breakers, l.route)
+		}
+		if state.active == 0 && len(state.breakers) == 0 && !now.Before(state.nextStart) {
 			delete(l.policy.hosts, host)
 		}
 	}
 }
 
-func (s *hostState) record(outcome fetchOutcome, now time.Time) {
+func (s *hostBreaker) record(outcome fetchOutcome, now time.Time) {
 	wasProbe := s.probing
 	s.probing = false
 	switch outcome {

@@ -62,7 +62,7 @@ func TestHostPolicyCapsConcurrencyAndSpacesStarts(t *testing.T) {
 	policy := &hostPolicy{hosts: make(map[string]*hostState), concurrency: 2}
 	hosts := map[string]struct{}{"catalog.invalid": {}}
 	now := time.Now()
-	firstLease, err := policy.acquire(hosts, now)
+	firstLease, err := policy.acquire(hosts, "", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestHostPolicyCapsConcurrencyAndSpacesStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondLease, err := policy.acquire(hosts, now)
+	secondLease, err := policy.acquire(hosts, "", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestHostPolicyCapsConcurrencyAndSpacesStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	secondLease.release(noOutcome, nil)
-	secondLease, err = policy.acquire(hosts, now)
+	secondLease, err = policy.acquire(hosts, "", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestHostPolicyCapsConcurrencyAndSpacesStarts(t *testing.T) {
 	if second.Sub(first) != hostInterval {
 		t.Fatalf("interval=%s, want %s", second.Sub(first), hostInterval)
 	}
-	if _, err := policy.acquire(hosts, now); !errors.Is(err, errHostBusy) {
+	if _, err := policy.acquire(hosts, "", now); !errors.Is(err, errHostBusy) {
 		t.Fatalf("third operation error=%v, want %v", err, errHostBusy)
 	}
 }
@@ -105,25 +105,25 @@ func TestHostPolicyOpensAndAcceptsOneRecoveryProbe(t *testing.T) {
 	hosts := map[string]struct{}{"archive.invalid": {}}
 	now := time.Now()
 	for range breakerFailures {
-		lease, err := policy.acquire(hosts, now)
+		lease, err := policy.acquire(hosts, "", now)
 		if err != nil {
 			t.Fatal(err)
 		}
 		lease.release(upstreamFailed, nil)
 	}
-	if _, err := policy.acquire(hosts, now); !errors.Is(err, errCircuitOpen) {
+	if _, err := policy.acquire(hosts, "", now); !errors.Is(err, errCircuitOpen) {
 		t.Fatalf("open circuit error=%v, want %v", err, errCircuitOpen)
 	}
 	later := time.Now().Add(breakerCooldown)
-	lease, err := policy.acquire(hosts, later)
+	lease, err := policy.acquire(hosts, "", later)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := policy.acquire(hosts, later); !errors.Is(err, errCircuitOpen) {
+	if _, err := policy.acquire(hosts, "", later); !errors.Is(err, errCircuitOpen) {
 		t.Fatalf("second probe error=%v, want %v", err, errCircuitOpen)
 	}
 	lease.release(upstreamAnswered, nil)
-	probe, err := policy.acquire(hosts, later)
+	probe, err := policy.acquire(hosts, "", later)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,18 +147,42 @@ func TestChainUpdatesEachRecoveringHost(t *testing.T) {
 	start := time.Now().Add(-time.Second)
 	host := "127.0.0.1"
 	policy := &hostPolicy{hosts: map[string]*hostState{
-		host:        {failures: breakerFailures, openUntil: start},
-		"localhost": {failures: breakerFailures, openUntil: start},
+		host:        {breakers: map[string]*hostBreaker{"": {failures: breakerFailures, openUntil: start}}},
+		"localhost": {breakers: map[string]*hostBreaker{"": {failures: breakerFailures, openUntil: start}}},
 	}}
 	fetcher := hostLimitedFetcher{next: &PlainFetcher{}, policy: policy}
 	chain := Operation{Requests: []Request{{URL: upstream.URL}, {URL: other.String() + "/unavailable"}}}
 	if result, err := fetcher.Fetch(t.Context(), chain); err != nil || result.Status != http.StatusServiceUnavailable {
 		t.Fatalf("chain status=%d error=%v, want upstream 503", result.Status, err)
 	}
-	if state := policy.hosts[host]; state != nil && !state.openUntil.IsZero() {
+	if state := policy.hosts[host]; state != nil && state.breakers[""] != nil && !state.breakers[""].openUntil.IsZero() {
 		t.Errorf("%s is still recovering after a successful response", host)
 	}
-	if state := policy.hosts["localhost"]; state == nil || !state.openUntil.After(time.Now()) {
+	if state := policy.hosts["localhost"]; state == nil || state.breakers[""] == nil || !state.breakers[""].openUntil.After(time.Now()) {
 		t.Error("localhost circuit did not reopen after an upstream 503")
+	}
+}
+
+func TestHostCircuitIsIsolatedByRoute(t *testing.T) {
+	policy := &hostPolicy{hosts: make(map[string]*hostState), concurrency: 1}
+	hosts := map[string]struct{}{"catalog.invalid": {}}
+	now := time.Now()
+	for range breakerFailures {
+		lease, err := policy.acquire(hosts, "dead", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lease.release(upstreamFailed, nil)
+	}
+	if _, err := policy.acquire(hosts, "dead", now); !errors.Is(err, errCircuitOpen) {
+		t.Fatalf("failed route: %v", err)
+	}
+	lease, err := policy.acquire(hosts, "good", now)
+	if err != nil {
+		t.Fatalf("healthy route: %v", err)
+	}
+	defer lease.release(noOutcome, nil)
+	if _, err := policy.acquire(hosts, "", now); !errors.Is(err, errHostBusy) {
+		t.Fatalf("direct route did not share the host concurrency limit: %v", err)
 	}
 }
