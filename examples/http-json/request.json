@@ -1,0 +1,7 @@
+{
+  "request": {"url": "https://example.invalid/api/listings"},
+  "results": {
+    "first": {"type": "json_value", "pointer": "/items/0"},
+    "total": {"type": "json_value", "pointer": "/total"}
+  }
+}

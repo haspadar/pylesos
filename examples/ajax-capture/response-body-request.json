@@ -1,0 +1,22 @@
+{
+  "mode": "browser",
+  "request": {
+    "url": "https://site.example.invalid/catalog"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "selector": "button.load-more",
+      "wait_for_response": {
+        "method": "GET",
+        "url": "https://site.example.invalid/api/items?page=2",
+        "save_as": "items"
+      }
+    }
+  ],
+  "result": {
+    "type": "response_body",
+    "from": "items"
+  },
+  "timeout_ms": 15000
+}

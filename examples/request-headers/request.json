@@ -1,0 +1,11 @@
+{
+  "mode": "plain",
+  "request": {
+    "url": "https://api.example.invalid/catalog",
+    "headers": {
+      "User-Agent": "CatalogClient/1.0",
+      "Accept": "application/json",
+      "X-Trace-Id": "catalog"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "requests": [
+    {
+      "url": "https://api.example.invalid/session"
+    },
+    {
+      "method": "POST",
+      "url": "https://api.example.invalid/items",
+      "body": {
+        "page": 2
+      }
+    }
+  ]
+}

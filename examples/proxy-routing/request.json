@@ -1,0 +1,6 @@
+{
+  "mode": "browser",
+  "proxy": "outbound",
+  "request": {"url": "https://example.invalid/catalog"},
+  "result": {"type": "html"}
+}

@@ -1,0 +1,14 @@
+{
+  "max_concurrency": 4,
+  "browser_concurrency": 2,
+  "proxies": {
+    "east": "http://127.0.0.1:8081",
+    "west": "socks5://127.0.0.1:1082"
+  },
+  "pools": {
+    "outbound": [
+      "east",
+      "west"
+    ]
+  }
+}
