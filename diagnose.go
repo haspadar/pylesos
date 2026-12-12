@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -77,12 +78,15 @@ func (r diagnosticRun) executeCase(parent context.Context, c diagnosticCase) (di
 	}
 	start := time.Now()
 	result, err := r.fetch(ctx, c, trace)
+	if trace.browserCleanup != nil {
+		trace.browserCleanup()
+	}
 	item.DurationMS = time.Since(start).Milliseconds()
 	trace.mu.Lock()
 	item.Phase = trace.phase
 	item.SourceStatus = trace.status
 	item.Redirects = append([]diagnosticHop(nil), trace.hops...)
-	refused, unsafe := trace.refused, trace.unsafe
+	refused, unsafe, childTarget := trace.refused, trace.unsafe, trace.childTarget
 	trace.mu.Unlock()
 	if item.SourceStatus == 0 {
 		item.SourceStatus = result.Status
@@ -119,6 +123,11 @@ func (r diagnosticRun) executeCase(parent context.Context, c diagnosticCase) (di
 		item.ErrorKind = "unsafe_method_blocked"
 		item.ClientHTTPStatus = 400
 	}
+	if childTarget {
+		item.ClientStatus = "child_target_blocked"
+		item.ErrorKind = "child_target_blocked"
+		item.ClientHTTPStatus = 400
+	}
 	if refused {
 		item.ClientStatus = "refusal"
 		item.ErrorKind = "access_refused"
@@ -126,7 +135,7 @@ func (r diagnosticRun) executeCase(parent context.Context, c diagnosticCase) (di
 		item.CheckReason = "401/403 или challenge; серия остановлена"
 		return item, true
 	}
-	if err != nil || unsafe {
+	if err != nil || unsafe || childTarget {
 		return item, false
 	}
 	item.CheckStatus, item.CheckReason = checkDiagnosticResult(c.Check, result)
@@ -212,7 +221,7 @@ func checkDiagnosticResult(check diagnosticCheck, result Result) (string, string
 			return "fail", "missing_result"
 		}
 		var actual, expected any
-		if json.Unmarshal(raw, &actual) != nil || json.Unmarshal(check.Equals, &expected) != nil || !reflect.DeepEqual(actual, expected) {
+		if diagnosticJSONValue(raw, &actual) != nil || diagnosticJSONValue(check.Equals, &expected) != nil || !reflect.DeepEqual(normalizeDiagnosticNumbers(actual), normalizeDiagnosticNumbers(expected)) {
 			return "fail", "equals"
 		}
 	}
@@ -303,4 +312,57 @@ func exportDiagnostic(cases []diagnosticCase, report diagnosticReport, name, pat
 		}
 	}
 	return errors.New("выбранный случай не выполнен")
+}
+
+func diagnosticJSONValue(raw []byte, target *any) error {
+	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.UseNumber()
+	return decoder.Decode(target)
+}
+func normalizeDiagnosticNumbers(value any) any {
+	switch v := value.(type) {
+	case json.Number:
+		return normalizeDiagnosticNumber(string(v))
+	case []any:
+		for i, item := range v {
+			v[i] = normalizeDiagnosticNumbers(item)
+		}
+	case map[string]any:
+		for key, item := range v {
+			v[key] = normalizeDiagnosticNumbers(item)
+		}
+	}
+	return value
+}
+
+// Canonicalize decimal notation without expanding a potentially enormous exponent.
+func normalizeDiagnosticNumber(raw string) json.Number {
+	original := json.Number(raw)
+	negative := strings.HasPrefix(raw, "-")
+	raw = strings.TrimPrefix(raw, "-")
+	mantissa, exponentText, hasExponent := strings.Cut(strings.ToLower(raw), "e")
+	integer, fraction, _ := strings.Cut(mantissa, ".")
+	digits := strings.TrimLeft(integer+fraction, "0")
+	if digits == "" {
+		return json.Number("0")
+	}
+	trailing := len(digits) - len(strings.TrimRight(digits, "0"))
+	digits = digits[:len(digits)-trailing]
+	exponent := new(big.Int)
+	if hasExponent {
+		// Very long exponents compare conservatively by original representation.
+		text := strings.TrimLeft(strings.TrimPrefix(strings.TrimPrefix(exponentText, "+"), "-"), "0")
+		if len(text) > 20 {
+			return original
+		}
+		if _, ok := exponent.SetString(exponentText, 10); !ok {
+			return original
+		}
+	}
+	exponent.Add(exponent, big.NewInt(int64(trailing-len(fraction))))
+	sign := ""
+	if negative {
+		sign = "-"
+	}
+	return json.Number(sign + digits + "e" + exponent.String())
 }

@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/target"
+	"time"
 
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
@@ -13,6 +16,9 @@ func diagnosticBrowser(ctx context.Context) error {
 	trace := diagnosticFrom(ctx)
 	if trace == nil {
 		return nil
+	}
+	if err := diagnosticBrowserTargets(ctx, trace); err != nil {
+		return err
 	}
 	err := chromedp.Listen(ctx, func(event any) {
 		switch e := event.(type) {
@@ -76,4 +82,56 @@ func diagnosticBrowserContext(work, caller context.Context) context.Context {
 		return context.WithValue(work, diagnosticKey{}, trace)
 	}
 	return work
+}
+
+// Pause and close new targets before they execute JavaScript. A popup, worker or
+// out-of-process frame cannot inherit the original target's Fetch guard.
+func diagnosticBrowserTargets(ctx context.Context, trace *diagnosticTrace) error {
+	browser := chromedp.FromContext(ctx).Browser
+	existing, err := cdp.Call(ctx, browser, target.GetTargets, target.GetTargetsParams{})
+	if err != nil {
+		return err
+	}
+	allowed := map[target.ID]bool{}
+	for _, info := range existing.TargetInfos {
+		allowed[info.TargetID] = true
+	}
+	if err := chromedp.ListenBrowser(ctx, func(event any) {
+		attached, ok := event.(*target.EventAttachedToTarget)
+		if !ok || allowed[attached.TargetInfo.TargetID] {
+			return
+		}
+		trace.mu.Lock()
+		trace.childTarget = true
+		trace.mu.Unlock()
+		go func() {
+			_, _ = cdp.Call(ctx, browser, target.CloseTarget, target.CloseTargetParams{TargetID: attached.TargetInfo.TargetID})
+		}()
+	}); err != nil {
+		return err
+	}
+	flatten := true
+	if _, err := cdp.Call(ctx, browser, target.SetAutoAttach, target.SetAutoAttachParams{AutoAttach: true, WaitForDebuggerOnStart: true, Flatten: &flatten}); err != nil {
+		return err
+	}
+	trace.browserCleanup = func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_, _ = cdp.Call(cleanup, browser, target.SetAutoAttach, target.SetAutoAttachParams{AutoAttach: false, WaitForDebuggerOnStart: false, Flatten: &flatten})
+	}
+	return nil
+}
+
+func newDiagnosticBrowserFetcher(executable string) *BrowserFetcher {
+	browser := browserWithOptions(executable, false, 1,
+		chromedp.Flag("disable-background-networking", true),
+		chromedp.Flag("disable-component-update", true),
+		chromedp.Flag("disable-domain-reliability", true),
+		chromedp.Flag("disable-component-extensions-with-background-pages", true),
+		chromedp.Flag("no-pings", true),
+		chromedp.Flag("disable-features", "Translate,BlinkGenPropertyTrees,MediaRouter,OptimizationHints,OptimizationHintsFetching,AutofillServerCommunication,CertificateTransparencyComponentUpdater"))
+	// CDP auto-attachment creates extra sessions that chromedp does not own.
+	// Raw library logs must not disclose URLs/headers; the report owns errors.
+	browser.quiet = true
+	return browser
 }

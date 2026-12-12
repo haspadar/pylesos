@@ -38,34 +38,66 @@ func (t diagnosticCurlTransport) RoundTrip(req *http.Request) (*http.Response, e
 			option("header", name+": "+value)
 		}
 	}
-	command := exec.CommandContext(req.Context(), "curl", "--disable", "--silent", "--suppress-connect-headers", "--dump-header", "-", "--config", "-")
+	command := exec.CommandContext(req.Context(), "curl", "--disable", "--silent", "--raw", "--suppress-connect-headers", "--dump-header", "-", "--config", "-")
 	command.Stdin = strings.NewReader(config.String())
-	buffer := &diagnosticBuffer{limit: defaultPlainBase64Limit + (64 << 10)}
-	command.Stdout = buffer
-	command.Stderr = io.Discard
-	if err := command.Run(); err != nil {
-		return nil, errors.New("эталонный curl не завершил обмен")
-	}
-	reader := bufio.NewReader(bytes.NewReader(buffer.data))
-	response, err := http.ReadResponse(reader, req)
+	pipe, err := command.StdoutPipe()
 	if err != nil {
-		return nil, errors.New("некорректный HTTP-ответ curl")
+		return nil, errors.New("не удалось открыть вывод curl")
 	}
-	// HEAD has no payload even though ReadResponse already honours req.Method.
-	return response, nil
+	if err := command.Start(); err != nil {
+		_ = pipe.Close()
+		return nil, errors.New("эталонный curl не запущен")
+	}
+	reader := bufio.NewReader(io.LimitReader(pipe, defaultPlainBase64Limit+(64<<10)))
+	for i := 0; i < 16; i++ {
+		response, err := http.ReadResponse(reader, req)
+		if err != nil {
+			_ = pipe.Close()
+			_ = command.Process.Kill()
+			_ = command.Wait()
+			return nil, errors.New("некорректный HTTP-ответ curl")
+		}
+		if response.StatusCode >= 100 && response.StatusCode < 200 {
+			_ = response.Body.Close()
+			continue
+		}
+		response.Body = &diagnosticCurlBody{ReadCloser: response.Body, pipe: pipe, command: command}
+		return response, nil
+	}
+	_ = pipe.Close()
+	_ = command.Process.Kill()
+	_ = command.Wait()
+	return nil, errors.New("слишком много промежуточных ответов curl")
 }
 
-type diagnosticBuffer struct {
-	data  []byte
-	limit int
+type diagnosticCurlBody struct {
+	io.ReadCloser
+	pipe    io.ReadCloser
+	command *exec.Cmd
+	eof     bool
 }
 
-func (b *diagnosticBuffer) Write(p []byte) (int, error) {
-	if len(p) > b.limit-len(b.data) {
-		return 0, errors.New("ответ превышает лимит")
+func (b *diagnosticCurlBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) {
+		b.eof = true
 	}
-	b.data = append(b.data, p...)
-	return len(p), nil
+	return n, err
+}
+func (b *diagnosticCurlBody) Close() error {
+	closeErr := b.ReadCloser.Close()
+	_ = b.pipe.Close()
+	if !b.eof {
+		_ = b.command.Process.Kill()
+	}
+	waitErr := b.command.Wait()
+	if closeErr != nil {
+		return closeErr
+	}
+	if b.eof && waitErr != nil {
+		return errors.New("эталонный curl не завершил обмен")
+	}
+	return nil
 }
 
 func diagnosticSolverFetch(ctx context.Context, endpoint string, o Operation, trace *diagnosticTrace) (Result, error) {

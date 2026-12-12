@@ -71,7 +71,7 @@ func diagnoseCommand(args []string, out, stderr io.Writer) error {
 	if err := diagnosticCapabilities(cases, *curlEnabled, *solver, *control); err != nil {
 		return err
 	}
-	browser := NewBrowserFetcher("", false)
+	browser := newDiagnosticBrowserFetcher("")
 	defer browser.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

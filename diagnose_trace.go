@@ -15,13 +15,15 @@ type diagnosticHop struct {
 	Status int    `json:"status"`
 }
 type diagnosticTrace struct {
-	mu      sync.Mutex
-	phase   string
-	status  int
-	headers http.Header
-	hops    []diagnosticHop
-	refused bool
-	unsafe  bool
+	childTarget    bool
+	browserCleanup func()
+	mu             sync.Mutex
+	phase          string
+	status         int
+	headers        http.Header
+	hops           []diagnosticHop
+	refused        bool
+	unsafe         bool
 }
 
 var errDiagnosticRefusal = errors.New("источник отказал в доступе")

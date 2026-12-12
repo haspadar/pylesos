@@ -267,3 +267,124 @@ func TestDiagnoseSolverDoesNotFollowReturnedExternalURL(t *testing.T) {
 		t.Fatal("конечный URL решателя попал в отчёт")
 	}
 }
+
+func TestDiagnoseBinaryCheckUsesOriginalBytes(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte{137, 80, 78, 71, 255, 0, 23})
+	}))
+	defer target.Close()
+	cases := diagnosticCases(t, `{"cases":[{"name":"bytes","transport":"plain","operation":{"body_encoding":"base64","request":{"url":"`+target.URL+`"}},"check":{"status":200,"content_type":"image/png","min_bytes":7}}]}`, proxyRoutes{})
+	report := diagnosticTestRun(t, proxyRoutes{}).execute(context.Background(), cases)
+	if report.Cases[0].CheckStatus != "pass" {
+		t.Fatalf("%+v", report)
+	}
+}
+func TestDiagnoseBudgetPreventsLaterCase(t *testing.T) {
+	var hits atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { hits.Add(1); <-r.Context().Done() }))
+	defer target.Close()
+	cases := diagnosticCases(t, `{"cases":[{"name":"first","transport":"plain","operation":{"request":{"url":"`+target.URL+`"}},"check":{"status":200,"contains":"ok"}},{"name":"later","transport":"plain","operation":{"request":{"url":"`+target.URL+`"}},"check":{"status":200,"contains":"ok"}}]}`, proxyRoutes{})
+	run := diagnosticTestRun(t, proxyRoutes{})
+	run.budget = 40 * time.Millisecond
+	report := run.execute(context.Background(), cases)
+	if len(report.Cases) != 1 || hits.Load() != 1 || report.StopReason != "budget" {
+		t.Fatalf("%+v hits=%d", report, hits.Load())
+	}
+}
+func TestDiagnoseTLSVerificationStaysEnabled(t *testing.T) {
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "fixture") }))
+	defer target.Close()
+	cases := diagnosticCases(t, `{"cases":[{"name":"tls","transport":"plain","operation":{"request":{"url":"`+target.URL+`"}},"check":{"status":200,"contains":"fixture"}}]}`, proxyRoutes{})
+	report := diagnosticTestRun(t, proxyRoutes{}).execute(context.Background(), cases)
+	if report.Cases[0].ClientStatus != "error" || report.Cases[0].SourceStatus != 0 || report.Cases[0].Phase != "network" {
+		t.Fatalf("%+v", report)
+	}
+}
+
+func TestDiagnoseJSONCheckKeepsLargeIntegerPrecision(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":9007199254740993}`)
+	}))
+	defer target.Close()
+	cases := diagnosticCases(t, `{"cases":[{"name":"integer","transport":"plain","operation":{"request":{"url":"`+target.URL+`"},"results":{"id":{"type":"json_value","pointer":"/id"}}},"check":{"status":200,"result":"id","equals":9007199254740992}}]}`, proxyRoutes{})
+	report := diagnosticTestRun(t, proxyRoutes{}).execute(context.Background(), cases)
+	if report.Cases[0].CheckStatus != "fail" {
+		t.Fatalf("разные целые приняты равными: %+v", report)
+	}
+}
+func TestDiagnoseCurlSkipsInformationalResponses(t *testing.T) {
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("curl недоступен")
+	}
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Link", "</style.css>; rel=preload")
+		w.WriteHeader(http.StatusEarlyHints)
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, "fixture")
+	}))
+	defer target.Close()
+	cases := diagnosticCases(t, `{"cases":[{"name":"hints","transport":"curl","operation":{"request":{"url":"`+target.URL+`"}},"check":{"status":200,"contains":"fixture"}}]}`, proxyRoutes{})
+	report := diagnosticTestRun(t, proxyRoutes{}).execute(context.Background(), cases)
+	if report.Cases[0].CheckStatus != "pass" || report.Cases[0].SourceStatus != 200 {
+		t.Fatalf("%+v", report)
+	}
+}
+
+func TestDiagnoseCurlKeepsRefusalBeforeBodyTimeout(t *testing.T) {
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("curl недоступен")
+	}
+	var hits atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, "denied")
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer target.Close()
+	cases := diagnosticCases(t, `{"cases":[{"name":"curl","transport":"curl","operation":{"timeout_ms":100,"request":{"url":"`+target.URL+`"}},"check":{"status":200,"contains":"ok"}},{"name":"later","transport":"plain","operation":{"request":{"url":"`+target.URL+`"}},"check":{"status":200,"contains":"ok"}}]}`, proxyRoutes{})
+	report := diagnosticTestRun(t, proxyRoutes{}).execute(context.Background(), cases)
+	if hits.Load() != 1 || report.StopReason != "refusal" || len(report.Cases) != 1 || report.Cases[0].SourceStatus != 403 {
+		t.Fatalf("hits=%d %+v", hits.Load(), report)
+	}
+}
+func TestDiagnoseCurlDecodesChunkedOnce(t *testing.T) {
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("curl недоступен")
+	}
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		_, _ = io.WriteString(w, "fixture")
+	}))
+	defer target.Close()
+	cases := diagnosticCases(t, `{"cases":[{"name":"chunked","transport":"curl","operation":{"request":{"url":"`+target.URL+`"}},"check":{"status":200,"contains":"fixture"}}]}`, proxyRoutes{})
+	report := diagnosticTestRun(t, proxyRoutes{}).execute(context.Background(), cases)
+	if report.Cases[0].CheckStatus != "pass" {
+		t.Fatalf("%+v", report)
+	}
+}
+
+func TestDiagnoseJSONNumberNotation(t *testing.T) {
+	for _, tc := range []struct {
+		actual, expected string
+		pass             bool
+	}{
+		{`1.00`, `1`, true}, {`-0.0`, `0`, true}, {`10e999999999`, `1e1000000000`, true},
+		{`1e1000000000`, `1e1000000001`, false}, {`9007199254740993`, `9007199254740992`, false},
+	} {
+		result := Result{Status: 200, Results: map[string]json.RawMessage{"number": json.RawMessage(tc.actual)}}
+		status, _ := checkDiagnosticResult(diagnosticCheck{Status: 200, Result: "number", Equals: json.RawMessage(tc.expected)}, result)
+		if (status == "pass") != tc.pass {
+			t.Fatalf("actual=%s expected=%s status=%s", tc.actual, tc.expected, status)
+		}
+	}
+}

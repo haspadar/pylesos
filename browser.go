@@ -19,6 +19,7 @@ import (
 var errBrowserBusy = errors.New("browser is busy")
 
 type BrowserFetcher struct {
+	quiet     bool
 	allocator context.Context
 	close     context.CancelFunc
 	slot      chan struct{}
@@ -32,6 +33,10 @@ func NewBrowserFetcher(executable string, headed bool) *BrowserFetcher {
 }
 
 func newBrowserFetcher(executable string, headed bool, concurrency int) *BrowserFetcher {
+	return browserWithOptions(executable, headed, concurrency)
+}
+
+func browserWithOptions(executable string, headed bool, concurrency int, extra ...chromedp.ExecAllocatorOption) *BrowserFetcher {
 	options := append([]chromedp.ExecAllocatorOption(nil), chromedp.DefaultExecAllocatorOptions[:]...)
 	if headed {
 		options = append(options, chromedp.Flag("headless", false))
@@ -39,6 +44,7 @@ func newBrowserFetcher(executable string, headed bool, concurrency int) *Browser
 	if executable != "" {
 		options = append(options, chromedp.ExecPath(executable))
 	}
+	options = append(options, extra...)
 	allocator, closeAllocator := chromedp.NewExecAllocator(context.Background(), options...)
 	return &BrowserFetcher{allocator: allocator, close: closeAllocator, slot: make(chan struct{}, concurrency), startup: make(chan struct{}, 1)}
 }
@@ -114,7 +120,11 @@ func (f *BrowserFetcher) start(ctx context.Context) error {
 		}
 	}
 
-	browser, stop := chromedp.NewContext(f.allocator)
+	var options []chromedp.ContextOption
+	if f.quiet {
+		options = append(options, chromedp.WithErrorf(func(string, ...any) {}), chromedp.WithLogf(func(string, ...any) {}))
+	}
+	browser, stop := chromedp.NewContext(f.allocator, options...)
 	cancelStart := context.AfterFunc(ctx, stop)
 	err := chromedp.Do(browser)
 	cancelStart()
