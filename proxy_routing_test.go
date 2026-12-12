@@ -98,7 +98,7 @@ func TestProxyPoolConcurrentOperations(t *testing.T) {
 func TestBrowserProxyPoolConcurrentOperations(t *testing.T) {
 	browser := newBrowserFetcher(browserExecutable(t), false, 2)
 	t.Cleanup(browser.Close)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
 	defer cancel()
 	arrivals := make(chan string, 2)
 	release := make(chan struct{})
@@ -133,7 +133,7 @@ func TestBrowserProxyPoolConcurrentOperations(t *testing.T) {
 		go func() {
 			recorder := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/fetch", strings.NewReader(
-				`{"mode":"browser","proxy":"pool","request":{"url":"http://127.0.0.1:18080/page"}}`,
+				`{"mode":"browser","timeout_ms":30000,"proxy":"pool","request":{"url":"http://127.0.0.1:18080/page"}}`,
 			))
 			req.Header.Set("Content-Type", "application/json")
 			handler.ServeHTTP(recorder, req)

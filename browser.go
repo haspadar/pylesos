@@ -19,6 +19,7 @@ import (
 var errBrowserBusy = errors.New("browser is busy")
 
 type BrowserFetcher struct {
+	quiet     bool
 	allocator context.Context
 	close     context.CancelFunc
 	slot      chan struct{}
@@ -32,6 +33,10 @@ func NewBrowserFetcher(executable string, headed bool) *BrowserFetcher {
 }
 
 func newBrowserFetcher(executable string, headed bool, concurrency int) *BrowserFetcher {
+	return browserWithOptions(executable, headed, concurrency)
+}
+
+func browserWithOptions(executable string, headed bool, concurrency int, extra ...chromedp.ExecAllocatorOption) *BrowserFetcher {
 	options := append([]chromedp.ExecAllocatorOption(nil), chromedp.DefaultExecAllocatorOptions[:]...)
 	if headed {
 		options = append(options, chromedp.Flag("headless", false))
@@ -39,6 +44,7 @@ func newBrowserFetcher(executable string, headed bool, concurrency int) *Browser
 	if executable != "" {
 		options = append(options, chromedp.ExecPath(executable))
 	}
+	options = append(options, extra...)
 	allocator, closeAllocator := chromedp.NewExecAllocator(context.Background(), options...)
 	return &BrowserFetcher{allocator: allocator, close: closeAllocator, slot: make(chan struct{}, concurrency), startup: make(chan struct{}, 1)}
 }
@@ -82,7 +88,7 @@ func (f *BrowserFetcher) fetch(ctx context.Context, operation Operation, proxy s
 	stopCancellation := context.AfterFunc(ctx, cancel)
 	defer stopCancellation()
 
-	return browse(work, operation)
+	return browse(diagnosticBrowserContext(work, ctx), operation)
 }
 
 func (f *BrowserFetcher) browserContext(ctx context.Context) (context.Context, error) {
@@ -121,7 +127,11 @@ func (f *BrowserFetcher) start(ctx context.Context) error {
 		}
 	}
 
-	browser, stop := chromedp.NewContext(f.allocator)
+	var options []chromedp.ContextOption
+	if f.quiet {
+		options = append(options, chromedp.WithErrorf(func(string, ...any) {}), chromedp.WithLogf(func(string, ...any) {}))
+	}
+	browser, stop := chromedp.NewContext(f.allocator, options...)
 	cancelStart := context.AfterFunc(ctx, stop)
 	err := chromedp.Do(browser)
 	cancelStart()
@@ -142,6 +152,10 @@ func browse(ctx context.Context, operation Operation) (Result, error) {
 	if err := enableNetwork(ctx, request.Headers); err != nil {
 		return Result{}, err
 	}
+	if err := diagnosticBrowser(ctx); err != nil {
+		return Result{}, err
+	}
+	diagnosticPhase(ctx, "navigation")
 	document, result, err := navigateInitially(ctx, operation)
 	if err != nil {
 		return Result{}, err
@@ -153,6 +167,10 @@ func browse(ctx context.Context, operation Operation) (Result, error) {
 		return readPage(ctx, result, ResultSelection{})
 	}
 
+	if err := diagnosticBrowserPage(ctx, result); err != nil {
+		return result, err
+	}
+	diagnosticPhase(ctx, "steps")
 	selection := operation.singleResult()
 	sources := make(map[string]Result)
 	if selection.From != "" {
@@ -167,8 +185,10 @@ func browse(ctx context.Context, operation Operation) (Result, error) {
 		return Result{}, err
 	}
 	if selection.Type == "response_body" {
+		diagnosticPhase(ctx, "extraction")
 		return sources[selection.From], nil
 	}
+	diagnosticPhase(ctx, "extraction")
 	result = document.latest(result)
 	if operation.Results != nil {
 		return readBrowserNamedResults(ctx, result, operation.Results, sources)
