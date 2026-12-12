@@ -1,31 +1,29 @@
-# Sucker
+# Hobot
 
-Sucker is a self-hosted HTTP API for fetching pages, chaining HTTP requests with shared cookies, and running scripted Chromium workflows.
+Hobot is a self-hosted HTTP API for fetching pages, chaining HTTP requests with shared cookies, and running scripted Chromium workflows.
 
 Use `plain` for HTTP requests and `browser` when you need JavaScript, page interaction, selected text, or a captured AJAX response.
 
 ## Start here for agents
 
-Read [SCENARIOS.md](SCENARIOS.md) before building a request or integrating Sucker. It shows how to select JSON fields, run browser clicks and waits, capture AJAX responses, set request headers, and download binary files.
+Read [SCENARIOS.md](SCENARIOS.md) before building a request or integrating Hobot. It shows how to select JSON fields, run browser clicks and waits, capture AJAX responses, set request headers, and download binary files.
 
 ## Quick start with Docker
 
 With Docker Engine 28 or newer and Docker Compose v2, clone and start the service:
 
 ```sh
-git clone https://github.com/haspadar/sucker.git
-cd sucker
+git clone https://github.com/haspadar/hobot.git
+cd hobot
 docker compose up --build -d
 ```
 
 The image includes headless Chromium. Compose publishes the API at `127.0.0.1:3030` on your machine.
 
-If you are upgrading an existing deployment from before the rename, run `docker compose down` from the old checkout before updating or starting Sucker. This frees the published port for the renamed service.
-
 To set an explicit per-host operation limit (20 by default):
 
 ```sh
-SUCKER_HOST_CONCURRENCY=8 docker compose up --build -d
+HOBOT_HOST_CONCURRENCY=8 docker compose up --build -d
 ```
 
 ## First request
@@ -64,16 +62,16 @@ The browser result has `"status":200` and `"body":"Example Domain"` (along with 
 From the repository directory, build the image and run it in the foreground:
 
 ```sh
-docker build --pull -t sucker .
+docker build --pull -t hobot .
 docker run --rm --init --shm-size=256m \
   --cap-drop=ALL --security-opt no-new-privileges:true \
   --security-opt seccomp=./docker/seccomp.json \
-  -p 127.0.0.1:3030:3030 sucker
+  -p 127.0.0.1:3030:3030 hobot
 ```
 
 The container runs as a non-root user. The included seccomp profile is based on [Moby’s default profile](https://github.com/moby/profiles/blob/a0fa70805f742f7da15b367770d802ea2a86c68b/seccomp/default.json) and allows Chromium to create the namespaces used by its sandbox. See the [profile license](docker/LICENSE.seccomp).
 
-For Compose, use `docker compose logs -f sucker` to follow logs and `docker compose down` to stop. Rebuild with `docker compose build --pull --no-cache` to pick up Debian security updates, then run `docker compose up -d`.
+For Compose, use `docker compose logs -f hobot` to follow logs and `docker compose down` to stop. Rebuild with `docker compose build --pull --no-cache` to pick up Debian security updates, then run `docker compose up -d`.
 
 ## Run from source
 
@@ -143,9 +141,9 @@ For files or other arbitrary bytes, set `body_encoding` to `base64` on a plain o
 
 The single result includes `"body_encoding":"base64"`, and `body` contains standard padded base64. Decode it to recover the exact response bytes, including invalid UTF-8. For example, bytes `ff d8 ff` produce `"body":"/9j/"`. The option also applies to the final response of a `requests` chain, upstream HTTP errors, and empty bodies. The final plain/base64 response defaults to a 100 MiB (104857600 byte) server-side source-body limit, checked before encoding and after Go's automatic HTTP decompression. Chunked responses without Content-Length are bounded too. An oversized body returns service HTTP 502 with only an `error`, never partial base64. HTTP transport decompression otherwise follows Go's normal behavior.
 
-Configure the byte limit with `go run . serve --plain-base64-limit 104857600`, or `SUCKER_PLAIN_BASE64_LIMIT=104857600 docker compose up --build -d`. For `docker run`, append `serve --addr 0.0.0.0:3030 --allow-wildcard --plain-base64-limit 104857600` after the image name. It must be a positive integer below MaxInt64; invalid values fail startup. API callers cannot set or raise this limit. Intermediate chain responses and ordinary text responses keep their 4 MiB limit; JSON extraction and browser limits are unchanged.
+Configure the byte limit with `go run . serve --plain-base64-limit 104857600`, or `HOBOT_PLAIN_BASE64_LIMIT=104857600 docker compose up --build -d`. For `docker run`, append `serve --addr 0.0.0.0:3030 --allow-wildcard --plain-base64-limit 104857600` after the image name. It must be a positive integer below MaxInt64; invalid values fail startup. API callers cannot set or raise this limit. Intermediate chain responses and ordinary text responses keep their 4 MiB limit; JSON extraction and browser limits are unchanged.
 
-Base64 uses `4 * ceil(bytes / 3)` characters, about 4/3 of the source size: 100 MiB becomes 139810136 characters (about 133.33 MiB), plus the JSON envelope. Size client response buffers and reverse-proxy limits accordingly. Bodies are buffered before encoding and JSON serialization, so peak process memory is higher than source plus encoded size, including transient read/encoding buffers and garbage collection. Twenty simultaneous 100 MiB bodies alone total 1.95 GiB raw plus 2.60 GiB encoded; temporary copies and JSON buffers can take the process well above 4.56 GiB. The existing per-host default of 20 is not a global memory budget: other hosts have independent slots, and serialization may outlive a host slot. Use the existing `--host-concurrency` / `SUCKER_HOST_CONCURRENCY` and caller concurrency controls to fit available memory; the 100 MiB default does not guarantee twenty maximum-sized downloads fit a small machine.
+Base64 uses `4 * ceil(bytes / 3)` characters, about 4/3 of the source size: 100 MiB becomes 139810136 characters (about 133.33 MiB), plus the JSON envelope. Size client response buffers and reverse-proxy limits accordingly. Bodies are buffered before encoding and JSON serialization, so peak process memory is higher than source plus encoded size, including transient read/encoding buffers and garbage collection. Twenty simultaneous 100 MiB bodies alone total 1.95 GiB raw plus 2.60 GiB encoded; temporary copies and JSON buffers can take the process well above 4.56 GiB. The existing per-host default of 20 is not a global memory budget: other hosts have independent slots, and serialization may outlive a host slot. Use the existing `--host-concurrency` / `HOBOT_HOST_CONCURRENCY` and caller concurrency controls to fit available memory; the 100 MiB default does not guarantee twenty maximum-sized downloads fit a small machine.
 
 Omitting the option or setting it to an empty string preserves the existing text response and omits the response marker. Unsupported encodings and combinations with browser mode or named `results` return HTTP 400.
 
@@ -176,7 +174,7 @@ curl -sS http://127.0.0.1:3030/fetch \
 To check the recipe locally without an external site, run the browser integration test that exercises the same click-and-capture behavior:
 
 ```sh
-SUCKER_REQUIRE_CHROME=1 go test -v -run '^TestBrowserRunsClickAndReturnsAjaxBody$' .
+HOBOT_REQUIRE_CHROME=1 go test -v -run '^TestBrowserRunsClickAndReturnsAjaxBody$' .
 ```
 
 ### Multiple results and JSON fields
@@ -200,7 +198,7 @@ Send one JSON document with `Content-Type: application/json` to `POST /fetch`. U
 
 Requests require an HTTP(S) URL. The method defaults to `GET`; allowed methods are GET, HEAD, POST, PUT, PATCH, DELETE, and OPTIONS. Headers are string-valued. A string body is sent as-is; an object or array is sent as JSON and gets `Content-Type: application/json` unless supplied. Plain mode accepts 1–8 requests. A plain request may set `cloudflare` to `true` to solve Cloudflare and apply the pass; see [Cloudflare bypass](#cloudflare-bypass). Browser mode requires exactly one GET request without a body and supports only `Accept`, `Accept-Language`, and `User-Agent` headers. A `wait_for` action waits for its element to become visible. `wait_for_response` matches the exact method and URL and saves the response using `save_as`; `response_body` selects it using `from`. HTML and text results include the current document status and headers; a captured response includes the matched response status and headers.
 
-A single-result fetch returns JSON with the upstream `status`, `headers` (header names mapped to arrays of strings), and `body`. An upstream HTTP error such as 403 or 429 is still a normal fetch result (the service responds with HTTP 200); errors generated by sucker use an HTTP 4xx or 5xx status and an `error` field. Plain mode strips supplied headers when a redirect crosses origins. If a cross-origin redirect would resend a request body, sucker returns that redirect response from the upstream instead.
+A single-result fetch returns JSON with the upstream `status`, `headers` (header names mapped to arrays of strings), and `body`. An upstream HTTP error such as 403 or 429 is still a normal fetch result (the service responds with HTTP 200); errors generated by hobot use an HTTP 4xx or 5xx status and an `error` field. Plain mode strips supplied headers when a redirect crosses origins. If a cross-origin redirect would resend a request body, hobot returns that redirect response from the upstream instead.
 
 Limits: request JSON 1 MiB; ordinary response body or extracted results 4 MiB; final plain/base64 source body 100 MiB by default (server configurable); HTTP and embedded JSON sources up to 16 MiB when extracting values; browser scenario 16 steps; CSS selector 1024 characters; saved response name 64 characters. One browser scenario runs at a time; concurrent browser requests receive HTTP 503 while it is busy. Plain requests remain available.
 
@@ -214,7 +212,7 @@ Three consecutive temporary failures attributed to the requested host in single-
 
 ### Cloudflare bypass
 
-A plain request can solve Cloudflare before fetching: set `"cloudflare": true` on the request. Sucker earns the pass through an external FlareSolverr-compatible service, caches it (the `cf_clearance` cookie and User-Agent) per host, and applies it as `Cookie` and `User-Agent` headers. Each protected outgoing request drops its host pass on a network failure or a 403/`Cf-Mitigated` response, including intermediate requests in a chain. Caller cancellation and result processing errors (such as invalid JSON or a body limit) preserve the pass. Browser mode rejects the flag.
+A plain request can solve Cloudflare before fetching: set `"cloudflare": true` on the request. Hobot earns the pass through an external FlareSolverr-compatible service, caches it (the `cf_clearance` cookie and User-Agent) per host, and applies it as `Cookie` and `User-Agent` headers. Each protected outgoing request drops its host pass on a network failure or a 403/`Cf-Mitigated` response, including intermediate requests in a chain. Caller cancellation and result processing errors (such as invalid JSON or a body limit) preserve the pass. Browser mode rejects the flag.
 
 The solver is off unless the service is started with its address:
 
@@ -253,10 +251,10 @@ make check
 This verifies formatting, lint, build, static analysis, and tests with the race detector and randomized test order; it also reports coverage. The first run installs golangci-lint 2.16.0 under `.tools/` and needs network access for the tool and Go dependencies. Browser tests use Chrome/Chromium when available and skip if none is found. To require browser integration tests locally:
 
 ```sh
-SUCKER_REQUIRE_CHROME=1 make check
+HOBOT_REQUIRE_CHROME=1 make check
 ```
 
-Coverage reports are written to `.coverage/coverage.out` and `.coverage/coverage.html`; there is no coverage threshold. GitHub Actions runs `make check` on pull requests and pushes to `main` on `ubuntu-24.04`, with Chrome installed and `SUCKER_REQUIRE_CHROME=1`.
+Coverage reports are written to `.coverage/coverage.out` and `.coverage/coverage.html`; there is no coverage threshold. GitHub Actions runs `make check` on pull requests and pushes to `main` on `ubuntu-24.04`, with Chrome installed and `HOBOT_REQUIRE_CHROME=1`.
 
 The container CI job runs Hadolint, validates Compose, builds the image, and exercises both transports against a local fixture. To lint locally, run `hadolint Dockerfile` and `docker compose config --quiet`.
 

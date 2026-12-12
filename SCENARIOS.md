@@ -1,4 +1,4 @@
-# Sucker scenarios
+# Hobot scenarios
 
 Send one JSON document with `Content-Type: application/json` to `POST /fetch`. The client defines the requests, browser steps, and output field names. Browser steps run in order, and page results are read after the last step.
 
@@ -102,17 +102,17 @@ if (file_put_contents('download.bin', $bytes) !== strlen($bytes)) {
 }
 ```
 
-The option preserves arbitrary bytes, including invalid UTF-8. It applies to the final plain response, including empty bodies, with a default 100 MiB (104857600 byte) source-body limit before encoding and after automatic transport decompression. The server configures it with `serve --plain-base64-limit` or Compose `SUCKER_PLAIN_BASE64_LIMIT`; API callers cannot override it. Oversized responses fail with service HTTP 502 and only `error`, without partial base64. Base64 adds about 4/3 overhead (`4 * ceil(bytes / 3)` characters); allow about 133.33 MiB plus JSON for a 100 MiB body. See [server configuration and memory capacity guidance](README.md#binary-http-responses) before raising concurrent downloads. Intermediate chain responses and ordinary text remain limited to 4 MiB. It is not supported with browser mode or named `results`. HTTP transport decompression still follows Go's normal behavior.
+The option preserves arbitrary bytes, including invalid UTF-8. It applies to the final plain response, including empty bodies, with a default 100 MiB (104857600 byte) source-body limit before encoding and after automatic transport decompression. The server configures it with `serve --plain-base64-limit` or Compose `HOBOT_PLAIN_BASE64_LIMIT`; API callers cannot override it. Oversized responses fail with service HTTP 502 and only `error`, without partial base64. Base64 adds about 4/3 overhead (`4 * ceil(bytes / 3)` characters); allow about 133.33 MiB plus JSON for a 100 MiB body. See [server configuration and memory capacity guidance](README.md#binary-http-responses) before raising concurrent downloads. Intermediate chain responses and ordinary text remain limited to 4 MiB. It is not supported with browser mode or named `results`. HTTP transport decompression still follows Go's normal behavior.
 
 ## Parallel file downloads
 
-Run `go run . serve` for the default 20 operations per source host, or `go run . serve --host-concurrency 8` for an explicit limit. With Compose, use `docker compose up --build -d` for the default or `SUCKER_HOST_CONCURRENCY=8 docker compose up --build -d` for an explicit limit.
+Run `go run . serve` for the default 20 operations per source host, or `go run . serve --host-concurrency 8` for an explicit limit. With Compose, use `docker compose up --build -d` for the default or `HOBOT_HOST_CONCURRENCY=8 docker compose up --build -d` for an explicit limit.
 
 Clients may send concurrent plain file operations with `body_encoding: "base64"`. Plain and browser share the configured host slots, including operations waiting to start. Starts remain spaced by 250 ms per host; each other host has independent slots and pacing. A full host returns service HTTP 503 with `error`, so check that before decoding the file. Chromium still allows only one active browser scenario. Chains reserve every listed source host for the full operation; redirects and page subresources do not acquire extra slots.
 
 ## Fetch a page behind Cloudflare
 
-For a page behind Cloudflare, add `cloudflare` to a plain request. Sucker earns the pass through its FlareSolverr service and applies it as `Cookie` and `User-Agent` headers:
+For a page behind Cloudflare, add `cloudflare` to a plain request. Hobot earns the pass through its FlareSolverr service and applies it as `Cookie` and `User-Agent` headers:
 
 ```json
 {
@@ -121,7 +121,7 @@ For a page behind Cloudflare, add `cloudflare` to a plain request. Sucker earns 
 }
 ```
 
-Enable the solver at startup with `--flare-solverr`; without it the flag has no effect. Solving can take up to the per-attempt timeout, so give the request a generous `timeout_ms`. Browser mode does not support the flag. A configured solver must return a transferable pass containing a nonempty `cf_clearance` and User-Agent. Even if the solver loads the target page, a response without that cookie fails with `incomplete pass`: Sucker requests a pass, not the solver's page body. If ordinary HTTP succeeds with the required request headers, use plain without the flag. See [Cloudflare bypass](README.md#cloudflare-bypass).
+Enable the solver at startup with `--flare-solverr`; without it the flag has no effect. Solving can take up to the per-attempt timeout, so give the request a generous `timeout_ms`. Browser mode does not support the flag. A configured solver must return a transferable pass containing a nonempty `cf_clearance` and User-Agent. Even if the solver loads the target page, a response without that cookie fails with `incomplete pass`: Hobot requests a pass, not the solver's page body. If ordinary HTTP succeeds with the required request headers, use plain without the flag. See [Cloudflare bypass](README.md#cloudflare-bypass).
 
 ## Read values from an HTTP JSON endpoint
 
@@ -168,7 +168,7 @@ Select the element with CSS and select values within its JSON with JSON Pointer:
 }
 ```
 
-Chromium locates the first matching element and reads its `textContent`, including for hidden elements such as scripts. The content must be valid JSON. JavaScript assignments such as `window.DATA = {...}` are outside this source format. Several pointers using the same selector share one read and validation. Sucker finds values without materializing the full document as an object tree.
+Chromium locates the first matching element and reads its `textContent`, including for hidden elements such as scripts. The content must be valid JSON. JavaScript assignments such as `window.DATA = {...}` are outside this source format. Several pointers using the same selector share one read and validation. Hobot finds values without materializing the full document as an object tree.
 
 ## Return HTML and a value from AJAX
 
@@ -225,7 +225,7 @@ The response wait is registered before the click. Match the method and full URL,
 ## Check the scenarios locally
 
 ```sh
-SUCKER_REQUIRE_CHROME=1 go test -count=1 -run 'TestPlainHeadersAcrossRedirects|TestBrowserUserAgentMatchesNetworkAndPage|TestBrowserRejectsUnsupportedHeaders|TestPlainBase64|TestPlainExtractsFromLargeJSONResponse|TestBrowserExtractsJSONFromHiddenElement|TestBrowserRunsClickAndReturnsAjaxBody' .
+HOBOT_REQUIRE_CHROME=1 go test -count=1 -run 'TestPlainHeadersAcrossRedirects|TestBrowserUserAgentMatchesNetworkAndPage|TestBrowserRejectsUnsupportedHeaders|TestPlainBase64|TestPlainExtractsFromLargeJSONResponse|TestBrowserExtractsJSONFromHiddenElement|TestBrowserRunsClickAndReturnsAjaxBody' .
 ```
 
 The tests use local pages and JSON endpoints, including documents larger than 4 MiB. Header fixtures inspect actual network headers and page JavaScript; they do not call external sites.

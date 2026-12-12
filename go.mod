@@ -1,4 +1,4 @@
-module github.com/haspadar/sucker
+module github.com/haspadar/hobot
 
 go 1.27.5
 

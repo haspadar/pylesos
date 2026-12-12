@@ -134,7 +134,7 @@ func browserResultWorld(ctx context.Context, target *chromedp.Target) (runtime.E
 		return 0, err
 	}
 	world, err := cdp.Call(ctx, target, page.CreateIsolatedWorld, page.CreateIsolatedWorldParams{
-		FrameID: tree.FrameTree.Frame.ID, WorldName: "sucker-results",
+		FrameID: tree.FrameTree.Frame.ID, WorldName: "hobot-results",
 	})
 	if err != nil {
 		return 0, err
