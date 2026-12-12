@@ -60,6 +60,12 @@ func (h *FetchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if operation.OverallTimeoutMS > 0 {
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(operation.timeout() + 5*time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			writeError(w, http.StatusInternalServerError, "cannot set operation response deadline")
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), operation.timeout())
 	defer cancel()
 	fetcher, err := h.operationFetcher(operation)

@@ -22,17 +22,21 @@ const (
 )
 
 type Operation struct {
-	Retry         optionalBool     `json:"retry,omitzero"`
-	Proxy         string           `json:"proxy,omitempty"`
-	Mode          string           `json:"mode"`
-	BodyEncoding  string           `json:"body_encoding,omitempty"`
-	Request       *Request         `json:"request,omitempty"`
-	Requests      []Request        `json:"requests,omitempty"`
-	Steps         []Step           `json:"steps,omitempty"`
-	Result        *ResultSelection `json:"result,omitempty"`
-	Results       namedSelections  `json:"results,omitempty"`
-	TimeoutMS     int              `json:"timeout_ms,omitempty"`
-	IdleTimeoutMS int              `json:"idle_timeout_ms,omitempty"`
+	RetryPolicy      *RetryPolicy `json:"retry_policy,omitempty"`
+	OverallTimeoutMS int          `json:"overall_timeout_ms,omitempty"`
+	AttemptTimeoutMS int          `json:"attempt_timeout_ms,omitempty"`
+	timeoutSet       bool
+	Retry            optionalBool     `json:"retry,omitzero"`
+	Proxy            string           `json:"proxy,omitempty"`
+	Mode             string           `json:"mode"`
+	BodyEncoding     string           `json:"body_encoding,omitempty"`
+	Request          *Request         `json:"request,omitempty"`
+	Requests         []Request        `json:"requests,omitempty"`
+	Steps            []Step           `json:"steps,omitempty"`
+	Result           *ResultSelection `json:"result,omitempty"`
+	Results          namedSelections  `json:"results,omitempty"`
+	TimeoutMS        int              `json:"timeout_ms,omitempty"`
+	IdleTimeoutMS    int              `json:"idle_timeout_ms,omitempty"`
 }
 
 // optionalBool distinguishes an omitted option from an explicit boolean.
@@ -168,6 +172,9 @@ func (o *Operation) validate() error {
 			return err
 		}
 	}
+	if err := o.validateRetryPolicy(); err != nil {
+		return err
+	}
 	switch o.Mode {
 	case "plain":
 		if len(o.Steps) > 0 || (o.Result != nil && *o.Result != (ResultSelection{})) {
@@ -292,7 +299,12 @@ func (s ResultSelection) validate(sources map[string]bool, named bool, mode stri
 	}
 	return nil
 }
-func (o Operation) timeout() time.Duration { return time.Duration(o.TimeoutMS) * time.Millisecond }
+func (o Operation) timeout() time.Duration {
+	if o.OverallTimeoutMS > 0 {
+		return time.Duration(o.OverallTimeoutMS) * time.Millisecond
+	}
+	return time.Duration(o.TimeoutMS) * time.Millisecond
+}
 func (r Request) body() []byte {
 	var s string
 	if json.Unmarshal(r.Body, &s) == nil {

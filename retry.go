@@ -15,6 +15,9 @@ const retryDelay = 250 * time.Millisecond
 type retryFetcher struct{ next Fetcher }
 
 func (f retryFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
+	if o.RetryPolicy != nil {
+		return f.fetchPolicy(ctx, o)
+	}
 	result, err := f.next.Fetch(ctx, o)
 	if (o.Retry.set && !o.Retry.value) || len(o.Requests) != 1 || o.Mode != "plain" || ctx.Err() != nil {
 		return result, err
