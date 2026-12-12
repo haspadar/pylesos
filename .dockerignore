@@ -4,3 +4,4 @@
 !go.sum
 !*.go
 *_test.go
+!defaults.json
