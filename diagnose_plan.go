@@ -58,6 +58,9 @@ func decodeDiagnosticJSON(data []byte, target any) error {
 }
 
 func (p diagnosticPlan) prepare(routes proxyRoutes) ([]diagnosticCase, error) {
+	return p.prepareWithDefaults(routes, shippedConfiguration().RequestDefaults)
+}
+func (p diagnosticPlan) prepareWithDefaults(routes proxyRoutes, defaults requestDefaults) ([]diagnosticCase, error) {
 	if len(p.Cases) < 1 || len(p.Cases) > 16 {
 		return nil, errors.New("план должен содержать 1..16 случаев")
 	}
@@ -69,7 +72,7 @@ func (p diagnosticPlan) prepare(routes proxyRoutes) ([]diagnosticCase, error) {
 			return nil, errors.New("имена случаев должны быть уникальными: 1..64 букв, цифр, _ или -")
 		}
 		names[c.Name] = true
-		prepared, err := p.prepareCase(c, routes)
+		prepared, err := p.prepareCase(c, routes, defaults)
 		if err != nil {
 			return nil, fmt.Errorf("случай %s: %w", c.Name, err)
 		}
@@ -82,7 +85,7 @@ func (p diagnosticPlan) prepare(routes proxyRoutes) ([]diagnosticCase, error) {
 	}
 	return cases, nil
 }
-func (p diagnosticPlan) prepareCase(c diagnosticCase, routes proxyRoutes) (diagnosticCase, error) {
+func (p diagnosticPlan) prepareCase(c diagnosticCase, routes proxyRoutes, defaults requestDefaults) (diagnosticCase, error) {
 	// Round trip makes preparation independent from shared maps in the input plan.
 	data, err := json.Marshal(c.Operation)
 	if err != nil {
@@ -115,6 +118,7 @@ func (p diagnosticPlan) prepareCase(c diagnosticCase, routes proxyRoutes) (diagn
 		}
 		o.Steps = steps
 	}
+	defaults.apply(&o)
 	if err := o.validate(); err != nil {
 		return c, errors.New("операция отклонена общей валидацией Operation")
 	}

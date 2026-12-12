@@ -12,16 +12,18 @@ import (
 	"os/exec"
 	"os/signal"
 	"syscall"
-	"time"
 )
 
 func diagnoseCommand(args []string, out, stderr io.Writer) error {
 	flags := flag.NewFlagSet("diagnose", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	c := shippedConfiguration()
+	options := addConfigurationFlags(flags)
+	addRequestFlags(flags, &c)
 	planPath := flags.String("plan", "", "JSON с явным списком cases для одного разрешённого URL")
-	proxyPath := flags.String("proxy-config", "", "конфигурация конкретных именованных proxy, без пулов в cases")
-	budget := flags.Duration("budget", 60*time.Second, "общий бюджет, от 1ms до 30m")
-	attempts := flags.Int("max-attempts", 8, "максимум случаев, 1..16; одна попытка на случай")
+
+	flags.DurationVar(&c.Diagnose.Budget.Duration, "budget", c.Diagnose.Budget.Duration, "общий бюджет, от 1ms до 30m")
+	flags.IntVar(&c.Diagnose.MaxAttempts, "max-attempts", c.Diagnose.MaxAttempts, "максимум случаев, 1..16; одна попытка на случай")
 	jsonOutput := flags.Bool("json", false, "машиночитаемый отчёт без тел, cookies и URL query")
 	curlEnabled := flags.Bool("enable-curl", false, "явно разрешить эталонный curl, если установлен")
 	solver := flags.String("flare-solverr", "", "явный loopback endpoint FlareSolverr для контрольного стенда")
@@ -32,14 +34,14 @@ func diagnoseCommand(args []string, out, stderr io.Writer) error {
 		_, _ = fmt.Fprintln(stderr, "Использование: hobot diagnose --plan plan.json [параметры]\nДля собственных или разрешённых источников; только GET/HEAD, без повторов\n401/403 или challenge останавливают весь план, включая другие маршруты\n200 требует явной проверки содержимого; конфигурация выбирается вручную\nURL query скрыт в отчёте; выбранный публичный URL сохраняется в сценарии\nНе помещайте секреты в URL, selectors или обычные headers; фильтр имён не распознаёт произвольные секреты")
 		flags.PrintDefaults()
 	}
-	if err := flags.Parse(args); err != nil {
+	if err := parseConfiguration(flags, args, &c, options); err != nil {
 		return err
+	}
+	if options.print {
+		return printConfiguration(out, c)
 	}
 	if flags.NArg() != 0 || *planPath == "" {
 		return errors.New("укажите --plan; справка: hobot diagnose --help")
-	}
-	if *budget < time.Millisecond || *budget > 30*time.Minute || *attempts < 1 || *attempts > 16 {
-		return errors.New("budget должен быть 1ms..30m, max-attempts 1..16")
 	}
 	if (*selected == "") != (*output == "") {
 		return errors.New("--select и --output задаются вместе")
@@ -56,15 +58,12 @@ func diagnoseCommand(args []string, out, stderr io.Writer) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	config, err := loadProxyConfig(*proxyPath)
-	if err != nil {
-		return errors.New("не удалось прочитать proxy-config")
-	}
+	config := c.proxyConfig()
 	routes, err := config.routes()
 	if err != nil {
 		return errors.New("некорректный proxy-config")
 	}
-	cases, err := plan.prepare(routes)
+	cases, err := plan.prepareWithDefaults(routes, c.RequestDefaults)
 	if err != nil {
 		return err
 	}
@@ -75,7 +74,7 @@ func diagnoseCommand(args []string, out, stderr io.Writer) error {
 	defer browser.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	run := diagnosticRun{routes: routes, browser: browser, solver: *solver, budget: *budget, attempts: *attempts}
+	run := diagnosticRun{routes: routes, browser: browser, solver: *solver, budget: c.Diagnose.Budget.Duration, attempts: c.Diagnose.MaxAttempts}
 	report := run.execute(ctx, cases)
 	if err := writeDiagnosticReport(out, report, *jsonOutput); err != nil {
 		return err

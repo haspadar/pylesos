@@ -6,6 +6,10 @@ See [Examples](examples/) for runnable request files and recipe guidance. Send o
 
 Use [the CLI guide and local fixture](examples/diagnose/) before choosing a scenario. `hobot diagnose --plan plan.json` compares explicitly listed transports and routes, checks the expected content, and separates source status from client phase. Select a passing plain/browser case with `--select NAME --output operation.json`. A 401/403 or challenge ends the entire plan
 
+## Apply configuration defaults
+
+Use the [single-file configuration guide](examples/configuration/) for administrator overrides and effective request defaults. Diagnose and serve should use the same config and request-default flags. Keep profile-specific timeout and retry requirements explicit in the Operation; explicit idle zero survives diagnostic export
+
 ## Choose a source
 
 | Data you need | Scenario |
@@ -44,7 +48,7 @@ Use a short idle limit and a longer overall deadline for plain transfers that ma
 }
 ```
 
-A three-second body transfer succeeds when reads arrive less than one second apart; a silent upstream fails after the idle interval. The overall six-second deadline still caps the complete operation and any eligible retry. Zero or omission disables idle control; positive values are plain-only integers up to 300000. Check service HTTP 504 with `error` separately from an upstream HTTP status in a successful API result.
+A three-second body transfer succeeds when reads arrive less than one second apart; a silent upstream fails after the idle interval. The overall six-second deadline still caps the complete operation and any eligible retry. Explicit zero disables idle control; omission/null inherits the effective plain default (shipped zero); positive values are plain-only integers up to 300000. Check service HTTP 504 with `error` separately from an upstream HTTP status in a successful API result.
 
 The first phase waits for complete response headers from transport entry, including connect and request transmission. Partial headers do not reset it. Body timing observes nonempty transport reads, before automatic gzip decompression with the standard HTTP transport. Redirects and each chain request restart the idle interval while keeping the overall deadline and proxy. See [phase precision and retry rules](README.md#independent-overall-and-idle-limits).
 

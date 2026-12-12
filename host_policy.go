@@ -7,12 +7,13 @@ import (
 	"time"
 )
 
+var defaultHostConcurrency = shippedConfiguration().Serve.HostConcurrency
+
 const (
-	defaultHostConcurrency = 20
-	hostInterval           = 250 * time.Millisecond
-	breakerFailures        = 3
-	breakerCooldown        = 30 * time.Second
-	maxTrackedHosts        = 1024
+	hostInterval    = 250 * time.Millisecond
+	breakerFailures = 3
+	breakerCooldown = 30 * time.Second
+	maxTrackedHosts = 1024
 )
 
 var (

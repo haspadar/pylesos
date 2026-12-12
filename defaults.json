@@ -1,0 +1,28 @@
+{
+  "serve": {
+    "addr": "127.0.0.1:3030",
+    "allow_wildcard": false,
+    "headed": false,
+    "browser_concurrency": 1,
+    "max_concurrency": 0,
+    "host_concurrency": 20,
+    "plain_base64_limit": 104857600,
+    "flare_solverr": "",
+    "flare_solverr_timeout": "60s",
+    "flare_solverr_attempts": 3,
+    "flare_solverr_backoff": "500ms"
+  },
+  "request_defaults": {
+    "timeout_ms": 10000,
+    "idle_timeout_ms": 0
+  },
+  "diagnose": {
+    "budget": "60s",
+    "max_attempts": 8
+  },
+  "fetch": {
+    "timeout_ms": 10000
+  },
+  "proxies": {},
+  "pools": {}
+}

@@ -26,6 +26,16 @@ To set an explicit per-host operation limit (20 by default):
 HOBOT_HOST_CONCURRENCY=8 docker compose up --build -d
 ```
 
+## Configuration
+
+Shipped configurable defaults live in [`defaults.json`](defaults.json), embedded in the standalone binary. Use one optional partial `--config` override; explicitly supplied flags win. Serve and diagnose use the same `request_defaults`, while Operation fields express the caller's own requirements. See [configuration scope, precedence, API value semantics and the executable local example](examples/configuration/)
+
+```sh
+hobot serve --config examples/configuration/override.json --timeout-ms 4000 --print-config
+```
+
+`--print-config` shows effective settings with proxy and solver endpoints redacted, without making requests. Help takes its defaults from the bundled file. The compatibility flag `--proxy-config` remains available separately from `--config`
+
 ## First request
 
 Fetch example.com over plain HTTP:
@@ -126,8 +136,8 @@ Send one JSON document with `Content-Type: application/json` to `POST /fetch`. U
 | `results` | Named selections. Plain mode supports `json_value`; browser mode also supports HTML, text and captured bodies |
 | `proxy` | Optional name of a configured proxy or rotating pool for the whole operation |
 | `body_encoding` | Optional `base64` for a single-result plain operation; encodes the final response bytes in `body` and adds the same field to the response |
-| `timeout_ms` | Operation timeout in milliseconds; defaults to 10000 and accepts 1–300000 |
-| `idle_timeout_ms` | Plain upstream inactivity limit in milliseconds; integer 0–300000, zero or omission disables it |
+| `timeout_ms` | Operation timeout in milliseconds; uses the effective request default (shipped 10000) and accepts 1–300000 |
+| `idle_timeout_ms` | Plain upstream inactivity limit in milliseconds; integer 0–300000, zero disables it; omission/null uses the effective plain default (shipped zero) |
 
 Requests require an HTTP(S) URL. The method defaults to `GET`; allowed methods are GET, HEAD, POST, PUT, PATCH, DELETE, and OPTIONS. Headers are string-valued. A string body is sent as-is; an object or array is sent as JSON and gets `Content-Type: application/json` unless supplied. Plain mode accepts 1–8 requests. A plain request may set `cloudflare` to `true` to solve Cloudflare and apply the pass; see [Cloudflare bypass](#cloudflare-bypass). Browser mode requires exactly one GET request without a body and supports only `Accept`, `Accept-Language`, and `User-Agent` headers. A `wait_for` action waits for its element to become visible. `wait_for_response` matches the exact method and URL and saves the response using `save_as`; `response_body` selects it using `from`. HTML and text results include the current document status and headers; a captured response includes the matched response status and headers.
 
@@ -162,7 +172,7 @@ For plain operations, opt in to an upstream inactivity limit separately from the
 }
 ```
 
-This allows a transfer lasting more than one second while body reads keep making progress, but stops a silent upstream after one second. `timeout_ms` still caps the entire operation, including admission, solving, chains and retries. `idle_timeout_ms` is an integer from 0 to 300000; omission or zero leaves existing behavior unchanged. Positive values require plain mode; invalid values return HTTP 400. Null has the same zero-value behavior as the existing integer timeout field.
+This allows a transfer lasting more than one second while body reads keep making progress, but stops a silent upstream after one second. `timeout_ms` still caps the entire operation, including admission, solving, chains and retries. `idle_timeout_ms` is an integer from 0 to 300000; explicit zero disables it; omission/null uses the effective plain default (shipped zero). Positive values require plain mode; invalid values return HTTP 400. A server override can enable idle by default; callers can still explicitly send zero to disable it. Browser mode does not inherit the plain idle default.
 
 Each outgoing HTTP exchange starts its idle timer at transport entry, including connection setup and sending the request, until complete final response headers arrive. Partial header bytes and interim responses do not reset this phase: this is a complete-header wait limit, not a byte-accurate header inactivity detector. After headers, each nonempty body read resets the timer. With the standard HTTP transport, automatic gzip progress is observed on compressed body reads before decompression; caller-supplied content encodings keep their usual behavior. Transport buffering and HTTP framing mean this is read-progress timing, not packet timing.
 

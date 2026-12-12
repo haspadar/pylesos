@@ -1,0 +1,4 @@
+{
+  "serve": {"host_concurrency": 4},
+  "request_defaults": {"timeout_ms": 3000, "idle_timeout_ms": 50}
+}
