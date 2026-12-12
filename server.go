@@ -138,7 +138,7 @@ func fetchErrorStatus(ctx context.Context, err error) int {
 	switch {
 	case errors.Is(err, errBrowserBusy), errors.Is(err, errHostBusy), errors.Is(err, errCircuitOpen):
 		return http.StatusServiceUnavailable
-	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, context.DeadlineExceeded), errors.Is(err, errUpstreamIdleTimeout):
 		return http.StatusGatewayTimeout
 	default:
 		return http.StatusBadGateway
