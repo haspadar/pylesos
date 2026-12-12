@@ -31,6 +31,23 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 		return Result{}, err
 	}
 	transport := f.Transport
+	if readOnlyPostOperation(o) {
+		// Fresh HTTP/1 connections prevent net/http from silently retrying POST
+		// on a reused connection or an HTTP/2 refused stream. Redirects still use
+		// the original GetBody and the usual header/body contract.
+		base := transport
+		if base == nil {
+			base = http.DefaultTransport
+		}
+		if standard, ok := base.(*http.Transport); ok {
+			single := standard.Clone()
+			single.DisableKeepAlives = true
+			single.Protocols = new(http.Protocols)
+			single.Protocols.SetHTTP1(true)
+			defer single.CloseIdleConnections()
+			transport = single
+		}
+	}
 	if o.IdleTimeoutMS > 0 {
 		transport = &idleTransport{next: transport, timeout: time.Duration(o.IdleTimeoutMS) * time.Millisecond}
 	}
@@ -49,6 +66,9 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 		}
 		if redirectRetry && (!o.RetryPolicy.allowsRedirectURL(req.URL.String()) ||
 			(req.Response != nil && len(req.Response.Header.Values("Cf-Mitigated")) != 0)) {
+			return http.ErrUseLastResponse
+		}
+		if readOnlyPostOperation(o) && !sameOrigin(req.URL, via[0].URL) {
 			return http.ErrUseLastResponse
 		}
 		if !sameOrigin(req.URL, via[0].URL) {

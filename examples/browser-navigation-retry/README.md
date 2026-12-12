@@ -12,9 +12,10 @@ If the initial document returns 503 then 200, Chromium navigates twice and click
 never repeats navigation or steps. Exhaustion returns the last document's status,
 headers and HTML without running steps. No policy means one navigation.
 
-The existing retry policy bounds apply. Only completed, explicitly selected HTTP
-responses can retry in browser mode; navigation errors and attempt timeouts are
-terminal. `attempt_timeout_ms` caps each initial navigation, while the overall
+The existing retry policy bounds apply. Completed, explicitly selected HTTP responses can retry in browser mode.
+Navigation errors and attempt timeouts are terminal by default; the separate
+[`errors` opt-in and executable fixture](../explicit-retry/) allow only proven
+pre-response failures, before any redirect, source-document commit or scenario action. `attempt_timeout_ms` caps each initial navigation, while the overall
 budget also covers startup, host admission, delays, steps and extraction. All
 attempts keep one isolated browser context, its cookies and its proxy. Every
 additional navigation passes the shared host pacer. Foreign redirected hosts,

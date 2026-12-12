@@ -24,6 +24,8 @@ type RetryPolicy struct {
 	MaxBackoffMS  int      `json:"max_backoff_ms"`
 	Statuses      []int    `json:"statuses"`
 	RedirectHosts []string `json:"redirect_hosts,omitempty"`
+	ReadOnlyPost  bool     `json:"read_only_post,omitempty"`
+	Errors        []string `json:"errors,omitzero"`
 }
 
 func (p *RetryPolicy) UnmarshalJSON(data []byte) error {
@@ -37,8 +39,7 @@ func (p *RetryPolicy) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("retry_policy %s must not be null", name)
 		}
 	}
-	p.MaxBackoffMS = 30000
-	p.Statuses = []int{502, 503, 504}
+	*p = RetryPolicy{MaxBackoffMS: 30000, Statuses: []int{502, 503, 504}}
 	if _, ok := fields["statuses"]; ok {
 		p.Statuses = nil
 	}
@@ -86,8 +87,18 @@ func (o Operation) validateRetryPolicy() error {
 	if o.Retry.set {
 		return fmt.Errorf("provide retry or retry_policy, not both")
 	}
-	if (!safeRetryOperation(o) && !safeBrowserRetryOperation(o)) || o.Requests[0].Cloudflare {
-		return fmt.Errorf("retry_policy requires one plain GET/HEAD or browser GET without body or cloudflare")
+	if (!safeRetryOperation(o) && !safeBrowserRetryOperation(o) && !readOnlyPostOperation(o)) || o.Requests[0].Cloudflare {
+		return fmt.Errorf("retry_policy requires one plain GET/HEAD, opted-in read-only POST, or browser GET without cloudflare")
+	}
+	if p.ReadOnlyPost && !readOnlyPostOperation(o) {
+		return fmt.Errorf("read_only_post requires one plain POST")
+	}
+	seenErrors := map[string]bool{}
+	for _, kind := range p.Errors {
+		if (kind != "transport" && kind != "timeout") || seenErrors[kind] {
+			return fmt.Errorf("retry_policy errors must contain unique transport or timeout values")
+		}
+		seenErrors[kind] = true
 	}
 	if err := o.validateRedirectHosts(); err != nil {
 		return err
@@ -118,6 +129,10 @@ func (o Operation) validateRetryPolicy() error {
 		return fmt.Errorf("attempt_timeout_ms must be 1..300000")
 	}
 	return nil
+}
+
+func readOnlyPostOperation(o Operation) bool {
+	return o.RetryPolicy != nil && o.RetryPolicy.ReadOnlyPost && o.Mode == "plain" && len(o.Requests) == 1 && o.Requests[0].Method == http.MethodPost
 }
 
 func safeRetryOperation(o Operation) bool {
@@ -207,6 +222,7 @@ func (f retryFetcher) fetchAttempt(ctx context.Context, o Operation) (Result, er
 
 func policyFailure(o Operation, result Result, err error) bool {
 	if !retryHostAllowed(o, result, err) || result.Headers.Get("Cf-Mitigated") != "" ||
+		(readOnlyPostOperation(o) && len(result.Headers.Values("Cf-Mitigated")) != 0) ||
 		(o.RetryPolicy.RedirectHosts != nil && len(result.Headers.Values("Cf-Mitigated")) != 0) {
 		return false
 	}
@@ -221,10 +237,26 @@ func policyFailure(o Operation, result Result, err error) bool {
 		if result.Status >= 400 && !slices.Contains(o.RetryPolicy.Statuses, result.Status) {
 			return false
 		}
-		var dnsError *net.DNSError
-		return (errors.As(err, &dnsError) && dnsError.IsTemporary) || errors.Is(err, io.EOF) || temporaryFailure(result, err)
+		return policyError(o, err)
 	}
 	return slices.Contains(o.RetryPolicy.Statuses, result.Status)
+}
+
+// Errors are opt-in for new replay modes; nil preserves the original plain reads.
+func policyError(o Operation, err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	kinds := o.RetryPolicy.Errors
+	if kinds == nil && safeRetryOperation(o) {
+		kinds = []string{"transport", "timeout"}
+	}
+	var networkError net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()) {
+		return slices.Contains(kinds, "timeout")
+	}
+	var dnsError *net.DNSError
+	return slices.Contains(kinds, "transport") && ((errors.As(err, &dnsError) && dnsError.IsTemporary) || errors.Is(err, io.EOF) || temporaryFailure(Result{}, err))
 }
 
 // Match encoding/json's case-insensitive field handling and reject ambiguous duplicates.

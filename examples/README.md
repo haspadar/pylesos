@@ -10,6 +10,7 @@ Start Hobot with the [quick start](../README.md#quick-start-with-docker). Run re
 | [Send an ordered HTTP chain](http-chain/) | [JSON](http-chain/request.json) |
 | [Set HTTP headers for a target request](request-headers/) | [JSON](request-headers/request.json) |
 | [Execute a bounded retry policy with a local 500/500/200 fixture](retry-policy/) | Go example |
+| [Retry guaranteed read-only POST or pre-response browser failures](explicit-retry/) | Two executable loopback fixtures |
 | [Control plain retries per operation](retry-control/) | [JSON](retry-control/request.json) |
 | [Download files and validate both HTTP statuses](binary-download/) | [JSON](binary-download/request.json) |
 | [Request a pass through a configured FlareSolverr](cloudflare/) | [JSON](cloudflare/request.json) |

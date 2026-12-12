@@ -231,7 +231,7 @@ Hobot executes the complete retry loop. Send one operation with one bodyless GET
 | `retry_policy.backoff_ms` | Required integer 1..30000 | First retry delay |
 | `retry_policy.max_backoff_ms` | Integer backoff_ms..30000; default 30000 | Ceiling on doubled delays, no jitter |
 | `retry_policy.redirect_hosts` | Optional nonempty unique list of exact hostnames including the initial host | Opts safe plain reads into allowlisted redirect retries |
-| `retry_policy.statuses` | Unique array of HTTP 429 or 500..599; default [502,503,504] | Explicit [500] enables HTTP 500; [429] enables bounded rate-limit waiting; [] retries transport failures only |
+| `retry_policy.statuses` | Unique array of HTTP 429 or 500..599; default [502,503,504] | Explicit [500] enables HTTP 500; [429] enables bounded rate-limit waiting; [] disables status retries (error selection below remains independent) |
 | `timeout_ms` | Existing integer 1..300000; omission/zero selects the effective request default (shipped 10000) | Overall operation deadline, including all retries |
 | `overall_timeout_ms` | Integer 1..1800000; policy required | Explicit larger/smaller overall budget; conflicts with any explicit timeout_ms |
 | `attempt_timeout_ms` | Integer 1..300000; policy required; omitted means no separate attempt timer | Caps each attempt, including headers and body, inside the overall deadline |
@@ -251,7 +251,7 @@ Precedence: the caller's cancellation always stops work; the overall deadline bo
 
 Three full 120-second attempts and 500/1000ms delays need 361500ms before admission and processing overhead. Reserve that overhead explicitly, as in the 365000ms example; the former 300000ms total cannot hold that schedule. The server extends the response write deadline for this operation only, with a five-second response margin. The 30-minute overall ceiling bounds opt-in operations; proxy/client HTTP timeouts must also allow the chosen budget.
 
-A policy retries configured 5xx and temporary transport failures (including attempt/idle timeouts, premature EOF, reset, refusal and temporary DNS errors). HTTP 429 requires explicit inclusion in `statuses`; omission and legacy `retry` never retry it. Completed 403, unlisted statuses, Cf-Mitigated, errors after a terminal HTTP refusal, and failures on a different redirected host without redirect_hosts remain terminal. For every status other than opted-in 429, Retry-After still prevents replay. No proxy rotation, challenge replay, POST replay or browser scenario replay is added.
+By default on plain GET/HEAD, a policy retries configured 5xx and temporary transport failures (including attempt/idle timeouts, premature EOF, reset, refusal and temporary DNS errors). Explicit `errors` can narrow or disable those failures. HTTP 429 requires explicit inclusion in `statuses`; omission and legacy `retry` never retry it. Completed 403, unlisted statuses, Cf-Mitigated, errors after a terminal HTTP refusal, and failures on a different redirected host without redirect_hosts remain terminal. For every status other than opted-in 429, Retry-After still prevents replay. No proxy rotation, challenge replay or browser scenario replay is added. POST requires the separate guarantee below.
 
 For opted-in 429, Hobot waits for the greater of exponential backoff and Retry-After: a nonnegative integer in seconds or an HTTP date. A past date or zero still respects backoff and host pacing. `max_backoff_ms` caps only exponential backoff: it never shortens a server-requested pause. If the pause exceeds the fixed local limit of 30 seconds or cannot fit the remaining overall deadline, Hobot returns the original 429 with its headers and body. Missing Retry-After uses at least one second; malformed, empty or multiple Retry-After values fail closed with the original 429. Cancellation interrupts waiting. Attempt timeouts cover attempts, while the overall deadline covers admission, waiting and attempts.
 
@@ -259,12 +259,44 @@ One route, retained host leases and a shared attempt count cover the entire oper
 
 Delays are `min(backoff_ms * 2^retry_index, max_backoff_ms)`. If a next delay cannot fit before the overall deadline, Hobot returns the last outcome immediately. Cancellation/overall expiry during a running attempt or a scheduled delay returns a service error. Count exhaustion returns the final upstream response (API 200 with its `status`, headers and existing body/result format), or the final transport error (API 502; timeouts 504), with no extra implicit attempt. See the [runnable local 500/500/200 example](examples/retry-policy/).
 
+### Explicit read-only POST and failure selection
+
+Extend the existing per-operation `retry_policy`; no server configuration or client retry loop is needed. The public [agent recipe catalog](examples/) links the [two executable loopback examples](examples/explicit-retry/)
+
+| Field inside `retry_policy` | Meaning and default |
+| --- | --- |
+| `read_only_post` | Boolean, default `false`; `true` requires exactly one plain POST, without Cloudflare or `redirect_hosts` |
+| `errors` | Unique strings `"transport"` and/or `"timeout"`; `[]` retries no errors. Omitted on existing plain GET/HEAD preserves their existing error classes; omitted on POST or browser retries no errors |
+
+Explicit null, unknown classes, duplicates and incorrect types return API HTTP 400. Explicit empty `errors` survives serialization and diagnostic export. `statuses` independently retains its existing default `[502,503,504]` and accepts unique 429 or 500..599 codes; `[]` disables status retries. `attempts`, `backoff_ms`, `max_backoff_ms`, `attempt_timeout_ms`, `overall_timeout_ms` and `idle_timeout_ms` keep their existing bounds and defaults
+
+For POST, the caller's `read_only_post:true` guarantee means the endpoint only reads data and has no externally visible side effects, and repeating the identical operation is safe even if the server completed the previous request but its response was lost. This is a semantic guarantee the service cannot verify; an idempotency key or a potentially idempotent write is insufficient. If completion is ambiguous, Hobot retries only a selected error class under this explicit guarantee. Without it POST never gains policy replay, and chains and other write methods remain ineligible
+
+```json
+{
+  "request": {
+    "method": "POST", "url": "http://127.0.0.1:8081/search",
+    "headers": {"Content-Type":"application/json"}, "body":{"query":"pear"}
+  },
+  "retry_policy": {
+    "attempts":3, "backoff_ms":100, "read_only_post":true,
+    "errors":["transport","timeout"], "statuses":[502,503,504]
+  },
+  "attempt_timeout_ms":1000, "overall_timeout_ms":4000
+}
+```
+
+Plain `transport` selects premature EOF, unexpected EOF, connection reset/refusal and temporary DNS errors; `timeout` selects attempt/idle/transport timeouts. Parent cancellation and overall expiry are always terminal. Unselected errors and statuses, 401/403, any `Cf-Mitigated` header and existing Retry-After exclusions are terminal. A transport error while reading a terminal HTTP response cannot turn that response into a retry
+
+Every POST attempt starts with the original body bytes and supplied header contract, the same route and identity, and the same overall budget. With the standard Go transport, opted-in POST uses fresh HTTP/1 connections to prevent hidden connection/HTTP2 retries from exceeding policy attempts; same-origin redirect behavior is retained. All cross-origin redirects stop at the redirect response before forwarding, including 301/302/303/307/308, scheme or port changes, and bodyless POST. Headers are never transferred to another origin to recover a failure
+
 ### Initial browser navigation retries
 
 Browser operations may opt into the same `retry_policy` for an initial GET URL
 that is safe to repeat. The loop ends at successful navigation, before any steps.
-Only completed initial HTTP responses selected by `statuses` may retry; navigation
-errors and timeouts are terminal. Clicks, later navigations, captured responses,
+Completed initial HTTP responses selected by `statuses` may retry. Navigation
+errors and timeouts remain terminal unless `errors` explicitly selects their class,
+subject to the pre-response safety rules below. Clicks, later navigations, captured responses,
 steps and extraction never cause replay. Exhaustion returns the last initial
 document's status, headers and HTML without executing steps. Omission preserves
 one navigation, and the boolean `retry` remains plain-only.
@@ -277,6 +309,22 @@ the shared host pacer. The existing policy bounds and refusal guards apply:
 foreign redirected hosts, 403 and any Cf-Mitigated header remain terminal;
 Retry-After prevents 5xx replay, while explicitly selected 429 uses the bounded
 waiting rules above. See the [generic request and regression command](examples/browser-navigation-retry/).
+
+Browser error selection uses the same `errors` field, for example:
+
+```json
+{
+  "mode":"browser", "request":{"url":"http://127.0.0.1:8081/page"},
+  "retry_policy":{"attempts":3,"backoff_ms":100,"statuses":[],"errors":["transport","timeout"]},
+  "attempt_timeout_ms":1000,"overall_timeout_ms":4000,
+  "steps":[{"action":"wait_for","selector":"h1"}],
+  "result":{"type":"text","selector":"h1"}
+}
+```
+
+Browser `transport` allows only Chromium `ERR_CONNECTION_RESET`, `ERR_CONNECTION_CLOSED`, `ERR_CONNECTION_REFUSED` and `ERR_EMPTY_RESPONSE`. Browser `timeout` allows attempt expiry, `ERR_TIMED_OUT` and `ERR_CONNECTION_TIMED_OUT`. Only an initial GET with no document response, redirect, document commit or same-document transition qualifies. A Chromium internal error document is not a successful source-document commit. A known network failure must have a matching terminal network event; a timed-out navigation must additionally acknowledge StopLoading before retry. No outstanding document request is allowed to overlap the next attempt
+
+Aborted or otherwise ambiguous navigation, TLS/certificate errors, permanent DNS failures, redirect failures, and timeouts after headers/commit are terminal even with `errors` selected. Once any initial HTTP response was returned, subsequent navigation errors are terminal. Startup failures, steps, captured AJAX responses, later navigation and extraction never qualify. A retry may therefore not happen despite remaining attempts: safety cannot be established, the stop cannot be confirmed, the backoff/pacing cannot fit, or the overall deadline/cancellation intervenes. Attempt counts bound Hobot navigation commands, not Chromium's internal transparent network exchanges; the local transport regression injects one deterministic CDP failure per navigation. No refusal recovery changes the route, headers, identity or browser settings
 
 ### Allowlisted redirect retries
 
