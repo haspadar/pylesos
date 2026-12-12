@@ -44,6 +44,10 @@ A three-second body transfer succeeds when reads arrive less than one second apa
 
 The first phase waits for complete response headers from transport entry, including connect and request transmission. Partial headers do not reset it. Body timing observes nonempty transport reads, before automatic gzip decompression with the standard HTTP transport. Redirects and each chain request restart the idle interval while keeping the overall deadline and proxy. See [phase precision and retry rules](README.md#independent-overall-and-idle-limits).
 
+## Let the client own retries
+
+Use top-level `"retry": false` in a plain operation to return the first outcome. Omission and `true` retain the existing bounded retry policy; they do not enable retries for chains, writes, HTTP 403/challenge refusals or browser scenarios. Explicit browser `retry`, null and non-booleans return API HTTP 400. Plain chains accept the option without being replayed. Upstream 503 remains API HTTP 200 with `status: 503` and the existing response format, including the single-result fallback for named selections on upstream refusal. Host policies, solving and the assigned proxy remain unchanged. See the [runnable example](examples/retry-control/).
+
 ## Parallel file downloads
 
 See [the example](examples/binary-download/README.md#parallel-file-downloads).
@@ -85,7 +89,7 @@ See [the example](examples/ajax-capture/).
 ## Check the scenarios locally
 
 ```sh
-HOBOT_REQUIRE_CHROME=1 go test -count=1 -run 'TestPlainHeadersAcrossRedirects|TestBrowserUserAgentMatchesNetworkAndPage|TestBrowserRejectsUnsupportedHeaders|TestPlainBase64|TestPlainExtractsFromLargeJSONResponse|TestBrowserExtractsJSONFromHiddenElement|TestBrowserRunsClickAndReturnsAjaxBody' .
+HOBOT_REQUIRE_CHROME=1 go test -count=1 -run 'TestPlainRetryOptionDelayed503|TestRetryOption|TestPlainHeadersAcrossRedirects|TestBrowserUserAgentMatchesNetworkAndPage|TestBrowserRejectsUnsupportedHeaders|TestPlainBase64|TestPlainExtractsFromLargeJSONResponse|TestBrowserExtractsJSONFromHiddenElement|TestBrowserRunsClickAndReturnsAjaxBody' .
 ```
 
 The tests use local pages and JSON endpoints, including documents larger than 4 MiB. Header fixtures inspect actual network headers and page JavaScript; they do not call external sites.
