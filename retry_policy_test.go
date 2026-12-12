@@ -31,7 +31,7 @@ func TestRetryPolicyValidation(t *testing.T) {
 		`"retry_policy":{"attempts":3,"backoff_ms":0}`,
 		`"retry_policy":{"attempts":3,"backoff_ms":30001}`,
 		`"retry_policy":{"attempts":3,"backoff_ms":5,"max_backoff_ms":4}`,
-		`"retry_policy":{"attempts":3,"backoff_ms":1,"statuses":[429]}`,
+		`"retry_policy":{"attempts":3,"backoff_ms":1,"statuses":[428]}`,
 		`"retry_policy":{"attempts":3,"backoff_ms":1,"statuses":[500,500]}`,
 		`"retry_policy":{"attempts":3,"backoff_ms":1,"statuses":[null]}`,
 		`"retry_policy":{"attempts":3,"backoff_ms":1,"unknown":1}`,

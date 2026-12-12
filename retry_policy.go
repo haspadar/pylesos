@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -95,8 +96,8 @@ func (o Operation) validateRetryPolicy() error {
 	}
 	seen := map[int]bool{}
 	for _, status := range p.Statuses {
-		if status < 500 || status > 599 || seen[status] {
-			return fmt.Errorf("retry_policy statuses must contain unique HTTP 500..599 codes")
+		if (status != http.StatusTooManyRequests && (status < 500 || status > 599)) || seen[status] {
+			return fmt.Errorf("retry_policy statuses must contain unique HTTP 429 or 500..599 codes")
 		}
 		seen[status] = true
 	}
@@ -142,12 +143,30 @@ func (f retryFetcher) fetchPolicy(ctx context.Context, o Operation) (Result, err
 		if attempt+1 >= p.Attempts || !policyFailure(o, result, err) {
 			return result, err
 		}
-		at := time.Now().Add(p.delay(attempt))
+		delay, allowed := policyDelay(*p, result, attempt, time.Now())
+		if !allowed {
+			return result, err
+		}
+		at := time.Now().Add(delay)
 		if deadline, ok := ctx.Deadline(); ok && !at.Before(deadline) {
 			return result, err
 		}
 		if err := waitUntil(ctx, at); err != nil {
 			return Result{}, err
+		}
+		// Rate-limit opt-in keeps all retries behind the shared host pacer.
+		// The lease and route are owned by the outer operation, not reacquired.
+		if slices.Contains(p.Statuses, http.StatusTooManyRequests) {
+			if lease, ok := ctx.Value(retryLeaseKey{}).(hostLease); ok {
+				deadline, _ := ctx.Deadline()
+				admitted, waitErr := lease.waitBefore(ctx, deadline)
+				if waitErr != nil {
+					return Result{}, waitErr
+				}
+				if !admitted {
+					return result, err
+				}
+			}
 		}
 	}
 }
@@ -166,7 +185,13 @@ func (f retryFetcher) fetchAttempt(ctx context.Context, o Operation) (Result, er
 }
 
 func policyFailure(o Operation, result Result, err error) bool {
-	if !sameUpstreamHost(o.Requests[0], result, err) || result.Headers.Get("Retry-After") != "" || result.Headers.Get("Cf-Mitigated") != "" {
+	if !sameUpstreamHost(o.Requests[0], result, err) || result.Headers.Get("Cf-Mitigated") != "" {
+		return false
+	}
+	if result.Status == http.StatusTooManyRequests {
+		return err == nil && len(result.Headers.Values("Cf-Mitigated")) == 0 && slices.Contains(o.RetryPolicy.Statuses, result.Status)
+	}
+	if result.Headers.Get("Retry-After") != "" {
 		return false
 	}
 	if err != nil {
@@ -214,4 +239,50 @@ func retryObjectFields(data []byte) (map[string]json.RawMessage, error) {
 		return nil, err
 	}
 	return fields, nil
+}
+
+// A server-requested pause is never shortened to the caller's backoff cap.
+const maxRateLimitWait = 30 * time.Second
+const missingRetryAfterWait = time.Second
+
+func policyDelay(p RetryPolicy, result Result, retry int, now time.Time) (time.Duration, bool) {
+	delay := p.delay(retry)
+	if result.Status != http.StatusTooManyRequests {
+		return delay, true
+	}
+	values := result.Headers.Values("Retry-After")
+	if len(values) == 0 {
+		return max(delay, missingRetryAfterWait), true
+	}
+	if len(values) != 1 {
+		return 0, false
+	}
+	pause, ok := rateLimitPause(strings.TrimSpace(values[0]), now)
+	return max(delay, pause), ok
+}
+
+func rateLimitPause(value string, now time.Time) (time.Duration, bool) {
+	if value == "" {
+		return 0, false
+	}
+	digits := true
+	for _, char := range value {
+		if char < '0' || char > '9' {
+			digits = false
+			break
+		}
+	}
+	if digits {
+		seconds, err := strconv.ParseUint(value, 10, 64)
+		if err != nil || seconds > uint64(maxRateLimitWait/time.Second) {
+			return 0, false
+		}
+		return time.Duration(seconds) * time.Second, true
+	}
+	date, err := http.ParseTime(value)
+	if err != nil {
+		return 0, false
+	}
+	pause := max(time.Duration(0), date.Sub(now))
+	return pause, pause <= maxRateLimitWait
 }
