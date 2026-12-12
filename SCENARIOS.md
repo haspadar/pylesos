@@ -2,6 +2,10 @@
 
 See [Examples](examples/) for runnable request files and recipe guidance. Send one JSON document with `Content-Type: application/json` to `POST /fetch`.
 
+## Diagnose a new authorized source
+
+Use [the CLI guide and local fixture](examples/diagnose/) before choosing a scenario. `hobot diagnose --plan plan.json` compares explicitly listed transports and routes, checks the expected content, and separates source status from client phase. Select a passing plain/browser case with `--select NAME --output operation.json`. A 401/403 or challenge ends the entire plan
+
 ## Choose a source
 
 | Data you need | Scenario |

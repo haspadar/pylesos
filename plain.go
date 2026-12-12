@@ -119,6 +119,7 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 			return result, fmt.Errorf("response exceeds %d bytes", limit)
 		}
 		if extract {
+			diagnosticPhase(ctx, "extraction")
 			parsed, parseErr := parseJSONDocument(ctx, string(body))
 			return readNamedResults(ctx, result, o.Results, func(selection ResultSelection) (json.RawMessage, error) {
 				if parseErr != nil {

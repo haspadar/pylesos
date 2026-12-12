@@ -4,6 +4,8 @@
 
 Hobot is a self-hosted HTTP API for fetching pages, chaining HTTP requests with shared cookies, and running scripted Chromium workflows.
 
+Use [`hobot diagnose`](examples/diagnose/) to compare an explicit bounded plan against an authorized source, inspect transport/extraction failures, and export a manually selected Operation. Start with the executable loopback example
+
 Use `plain` for HTTP requests and `browser` when you need JavaScript, page interaction, selected text, or a captured AJAX response.
 
 ## Quick start with Docker
