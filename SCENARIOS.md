@@ -78,6 +78,26 @@ The attempts include the first; delays are 500ms and 1000ms, capped by max_backo
 
 To opt into rate-limit retries on the same route, set `"retry_policy":{"attempts":2,"backoff_ms":500,"statuses":[429]}`. One API call can then receive 429 and recover to 200. Hobot waits for max(backoff, Retry-After), accepting delta seconds or HTTP dates. It never truncates the server pause to max_backoff_ms. A pause beyond 30 seconds or the remaining overall deadline returns the original 429. Without the header, it waits at least one second; malformed, empty or multiple values return the original 429. Cancellation interrupts the wait. Every extra attempt uses the shared host pacer, one host lease and the selected proxy. This does not enable challenge/403 retries or change other statuses with Retry-After. Run `go run ./examples/retry-policy -rate-limit` to verify the delay and recovery locally.
 
+## Repeat a guaranteed read-only POST
+
+Use `retry_policy.read_only_post:true` only when the caller guarantees that the POST has no side effects and identical replay remains safe after ambiguous completion. Set `errors` explicitly to select lost-response transport failures and/or timeouts; omission selects no POST errors
+
+```json
+{"request":{"method":"POST","url":"http://127.0.0.1:8081/search","body":{"query":"pear"}},"retry_policy":{"attempts":3,"backoff_ms":100,"read_only_post":true,"errors":["transport","timeout"],"statuses":[502,503,504]},"attempt_timeout_ms":1000,"overall_timeout_ms":4000}
+```
+
+The body, header contract, route, delays and shared budget are retained. Chains, Cloudflare and `redirect_hosts` cannot combine with POST policy. All cross-origin redirects stop before forwarding, including port changes and 307/308. Without this opt-in POST is never replayed by policy. See [field defaults and the caller guarantee](README.md#explicit-read-only-post-and-failure-selection)
+
+## Retry initial browser errors before actions
+
+```json
+{"mode":"browser","request":{"url":"http://127.0.0.1:8081/page"},"retry_policy":{"attempts":3,"backoff_ms":100,"statuses":[],"errors":["transport","timeout"]},"attempt_timeout_ms":1000,"overall_timeout_ms":4000,"steps":[{"action":"wait_for","selector":"h1"}],"result":{"type":"text","selector":"h1"}}
+```
+
+`errors` is omitted by default in browser policy, selecting no navigation errors; `[]` explicitly disables error retries. Only known temporary Chromium transport failures or pre-response timeouts qualify. A timed-out navigation must stop completely before the next attempt. Any response headers, redirect, source-document commit, aborted or ambiguous navigation, TLS/permanent DNS failure makes error retry terminal. Steps and extraction run once after successful navigation and never cause replay
+
+For both options `statuses` still defaults to [502,503,504], attempts include the first, and existing backoff and deadline fields apply. 401/403, challenge and unselected failures remain terminal; no route or identification changes recover a refusal. Even with attempts remaining, an unsafe/ambiguous navigation or a delay/pacer beyond the remaining overall budget prevents another attempt. The [full error classes and stop rules](README.md#initial-browser-navigation-retries) define the boundary. Run both [executable loopback examples](examples/explicit-retry/); Chromium may make transparent network exchanges within one navigation, so transport regressions inject one CDP failure per Navigate
+
 ## One attempt per parallel batch item
 
 For independent concurrent downloads, send a separate operation per item with `retry:false`:
