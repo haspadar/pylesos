@@ -50,7 +50,7 @@ func TestRetryPolicyValidation(t *testing.T) {
 			}
 		})
 	}
-	for _, request := range []string{`"request":{"method":"POST","url":"http://fixture.invalid"}`, `"request":{"url":"http://fixture.invalid","body":"x"}`, `"request":{"url":"http://fixture.invalid","cloudflare":true}`, `"requests":[{"url":"http://fixture.invalid"},{"url":"http://fixture.invalid"}]`, `"mode":"browser","request":{"url":"http://fixture.invalid"}`} {
+	for _, request := range []string{`"request":{"method":"POST","url":"http://fixture.invalid"}`, `"request":{"url":"http://fixture.invalid","body":"x"}`, `"request":{"url":"http://fixture.invalid","cloudflare":true}`, `"requests":[{"url":"http://fixture.invalid"},{"url":"http://fixture.invalid"}]`} {
 		t.Run(request, func(t *testing.T) {
 			_, err := decodeOperation(strings.NewReader(`{` + request + `,` + policyJSON + `}`))
 			if err == nil {

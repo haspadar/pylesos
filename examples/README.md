@@ -17,3 +17,5 @@ Start Hobot with the [quick start](../README.md#quick-start-with-docker). Run re
 | [Capture an Ajax response while running Chromium steps](ajax-capture/) | [JSON](ajax-capture/request.json) |
 
 See the [result contract](../SCENARIOS.md#result-contract) for response fields and limits, and [the HTTP API](../README.md#http-api) for operation options.
+
+[Initial browser navigation retries](browser-navigation-retry/) reuse `retry_policy` before scenario actions, with no replay after successful navigation.
