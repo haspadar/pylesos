@@ -82,8 +82,8 @@ func (o Operation) validateRetryPolicy() error {
 	if o.Retry.set {
 		return fmt.Errorf("provide retry or retry_policy, not both")
 	}
-	if !safeRetryOperation(o) || o.Requests[0].Cloudflare {
-		return fmt.Errorf("retry_policy requires one plain GET/HEAD without body or cloudflare")
+	if (!safeRetryOperation(o) && !safeBrowserRetryOperation(o)) || o.Requests[0].Cloudflare {
+		return fmt.Errorf("retry_policy requires one plain GET/HEAD or browser GET without body or cloudflare")
 	}
 	if p.Attempts < 1 || p.Attempts > 10 {
 		return fmt.Errorf("retry_policy attempts must be 1..10")
@@ -119,6 +119,11 @@ func safeRetryOperation(o Operation) bool {
 	}
 	r := o.Requests[0]
 	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && len(r.Body) == 0
+}
+
+func safeBrowserRetryOperation(o Operation) bool {
+	return o.Mode == "browser" && o.Request != nil && len(o.Requests) == 1 &&
+		o.Requests[0].Method == http.MethodGet && len(o.Requests[0].Body) == 0
 }
 
 func (p RetryPolicy) delay(retry int) time.Duration {

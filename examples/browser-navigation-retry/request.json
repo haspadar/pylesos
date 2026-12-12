@@ -1,0 +1,9 @@
+{
+  "mode": "browser",
+  "request": {"url": "https://catalog.example.invalid/items"},
+  "retry_policy": {"attempts": 3, "backoff_ms": 500, "statuses": [502, 503, 504]},
+  "overall_timeout_ms": 60000,
+  "attempt_timeout_ms": 15000,
+  "steps": [{"action": "click", "selector": "#details"}],
+  "result": {"type": "text", "selector": "#description"}
+}

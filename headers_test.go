@@ -71,13 +71,13 @@ func TestBrowserUserAgentMatchesNetworkAndPage(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = fmt.Fprintf(w, `<!doctype html><script>
+		_, _ = fmt.Fprintf(w, `<!doctype html><body><script>
 fetch('/echo').then(r => r.json()).then(headers => {
 const result = document.createElement('pre');
 result.id = 'observed';
 result.textContent = JSON.stringify({navigation: %s, fetch: headers, agent: navigator.userAgent});
 document.body.appendChild(result);
-});</script><body></body>`, encoded)
+});</script></body>`, encoded)
 	}))
 	defer donor.Close()
 	browser := NewBrowserFetcher(browserExecutable(t), false)
@@ -95,7 +95,7 @@ document.body.appendChild(result);
 		t.Run(tc.name, func(t *testing.T) {
 			agent := tc.agent
 			headers := `{"Accept":"text/html","Accept-Language":"it-IT"` + tc.header + `}`
-			result := decodeResult(t, postOperation(t, handler, `{"mode":"browser","request":{"url":"`+donor.URL+`","headers":`+headers+`},"steps":[{"action":"wait_for","selector":"#observed"}],"result":{"type":"text","selector":"#observed"}}`))
+			result := decodeResult(t, postOperation(t, handler, `{"mode":"browser","timeout_ms":30000,"request":{"url":"`+donor.URL+`","headers":`+headers+`},"steps":[{"action":"wait_for","selector":"#observed"}],"result":{"type":"text","selector":"#observed"}}`))
 			var observed struct {
 				Navigation http.Header
 				Fetch      http.Header
