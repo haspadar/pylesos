@@ -13,6 +13,16 @@ import (
 )
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "diagnose" {
+		if err := diagnoseCommand(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			if err == flag.ErrHelp {
+				return
+			}
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "serve" {
 		if err := serveCommand(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -21,7 +31,7 @@ func main() {
 		return
 	}
 	if len(os.Args) != 3 || os.Args[1] != "fetch" {
-		fmt.Fprintln(os.Stderr, "Использование: hobot fetch <url> или hobot serve")
+		fmt.Fprintln(os.Stderr, "Использование: hobot fetch <url>, hobot serve или hobot diagnose --help")
 		os.Exit(1)
 	}
 

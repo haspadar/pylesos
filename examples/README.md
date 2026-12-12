@@ -4,6 +4,7 @@ Start Hobot with the [quick start](../README.md#quick-start-with-docker). Run re
 
 | Scenario | Request |
 | --- | --- |
+| [Diagnose an authorized source and export an Operation](diagnose/) | [Plan](diagnose/plan.json), executable local fixture |
 | [Use a proxy pool or choose a specific exit](proxy-routing/) | [JSON](proxy-routing/request.json) |
 | [Send an ordered HTTP chain](http-chain/) | [JSON](http-chain/request.json) |
 | [Set HTTP headers for a target request](request-headers/) | [JSON](request-headers/request.json) |

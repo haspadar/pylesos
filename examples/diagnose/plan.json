@@ -1,0 +1,45 @@
+{
+  "header_sets": {
+    "html": {"Accept": "text/html", "Accept-Language": "en"}
+  },
+  "step_sets": {
+    "ready": [{"action": "wait_for", "selector": "#ready"}]
+  },
+  "cases": [
+    {
+      "name": "plain-html",
+      "transport": "plain",
+      "header_set": "html",
+      "operation": {
+        "mode": "plain",
+        "timeout_ms": 10000,
+        "request": {"url": "http://127.0.0.1:8787/page"}
+      },
+      "check": {"status": 200, "content_type": "text/html", "contains": "stable fixture"}
+    },
+    {
+      "name": "browser-text",
+      "transport": "browser",
+      "header_set": "html",
+      "step_set": "ready",
+      "operation": {
+        "mode": "browser",
+        "timeout_ms": 10000,
+        "request": {"url": "http://127.0.0.1:8787/page"},
+        "result": {"type": "text", "selector": "#ready"}
+      },
+      "check": {"status": 200, "contains": "stable fixture"}
+    },
+    {
+      "name": "browser-json",
+      "transport": "browser",
+      "operation": {
+        "mode": "browser",
+        "timeout_ms": 10000,
+        "request": {"url": "http://127.0.0.1:8787/page"},
+        "results": {"name": {"type": "json_value", "selector": "#data", "pointer": "/name"}}
+      },
+      "check": {"status": 200, "result": "name", "equals": "fixture"}
+    }
+  ]
+}

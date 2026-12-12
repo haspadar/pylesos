@@ -75,7 +75,7 @@ func (f *BrowserFetcher) fetch(ctx context.Context, operation Operation, proxy s
 	stopCancellation := context.AfterFunc(ctx, cancel)
 	defer stopCancellation()
 
-	return browse(work, operation)
+	return browse(diagnosticBrowserContext(work, ctx), operation)
 }
 
 func (f *BrowserFetcher) browserContext(ctx context.Context) (context.Context, error) {
@@ -135,6 +135,10 @@ func browse(ctx context.Context, operation Operation) (Result, error) {
 	if err := enableNetwork(ctx, request.Headers); err != nil {
 		return Result{}, err
 	}
+	if err := diagnosticBrowser(ctx); err != nil {
+		return Result{}, err
+	}
+	diagnosticPhase(ctx, "navigation")
 	document, err := watchDocument(ctx)
 	if err != nil {
 		return Result{}, err
@@ -156,6 +160,10 @@ func browse(ctx context.Context, operation Operation) (Result, error) {
 		return readPage(ctx, result, ResultSelection{})
 	}
 
+	if err := diagnosticBrowserPage(ctx, result); err != nil {
+		return result, err
+	}
+	diagnosticPhase(ctx, "steps")
 	selection := operation.singleResult()
 	sources := make(map[string]Result)
 	if selection.From != "" {
@@ -170,8 +178,10 @@ func browse(ctx context.Context, operation Operation) (Result, error) {
 		return Result{}, err
 	}
 	if selection.Type == "response_body" {
+		diagnosticPhase(ctx, "extraction")
 		return sources[selection.From], nil
 	}
+	diagnosticPhase(ctx, "extraction")
 	result = document.latest(result)
 	if operation.Results != nil {
 		return readBrowserNamedResults(ctx, result, operation.Results, sources)
