@@ -232,10 +232,10 @@ Hobot executes the complete retry loop. Send one operation with one bodyless GET
 | `retry_policy.max_backoff_ms` | Integer backoff_ms..30000; default 30000 | Ceiling on doubled delays, no jitter |
 | `retry_policy.redirect_hosts` | Optional nonempty unique list of exact hostnames including the initial host | Opts safe plain reads into allowlisted redirect retries |
 | `retry_policy.statuses` | Unique array of HTTP 429 or 500..599; default [502,503,504] | Explicit [500] enables HTTP 500; [429] enables bounded rate-limit waiting; [] retries transport failures only |
-| `timeout_ms` | Existing integer 1..300000; omission/zero defaults to 10000 | Overall operation deadline, including all retries |
+| `timeout_ms` | Existing integer 1..300000; omission/zero selects the effective request default (shipped 10000) | Overall operation deadline, including all retries |
 | `overall_timeout_ms` | Integer 1..1800000; policy required | Explicit larger/smaller overall budget; conflicts with any explicit timeout_ms |
 | `attempt_timeout_ms` | Integer 1..300000; policy required; omitted means no separate attempt timer | Caps each attempt, including headers and body, inside the overall deadline |
-| `idle_timeout_ms` | Existing integer 0..300000; default 0 | Transport-entry to complete headers, then nonempty body reads; resets per exchange |
+| `idle_timeout_ms` | Existing integer 0..300000; effective plain default (shipped 0) | Transport-entry to complete headers, then nonempty body reads; resets per exchange |
 
 Precedence: the caller's cancellation always stops work; the overall deadline bounds admission, all attempts and backoff. Within an attempt the earliest of overall, attempt and idle expiry wins. The policy replaces the implicit retry; omission of the policy preserves `retry` behavior. `overall_timeout_ms` selects the overall deadline only when supplied, without redefining `timeout_ms` or relaxing its limit. New policy/budget fields reject null, wrong types, unknown fields and conflicting options; attempts/backoff_ms are required even when attempts is 1. New budget fields reject zero. Short totals and attempt limits greater than the total are accepted deliberately: the overall deadline still wins.
 

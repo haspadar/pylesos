@@ -50,9 +50,6 @@ func fetchCommand(args []string, out io.Writer) error {
 	if err := parseConfiguration(flags, args, &c, options); err != nil {
 		return err
 	}
-	if options.legacy != "" {
-		return fmt.Errorf("fetch does not support --proxy-config")
-	}
 	if options.print {
 		return printConfiguration(out, c)
 	}

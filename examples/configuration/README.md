@@ -41,7 +41,7 @@ Add `proxies` and `pools` to the same override file when needed. The old `--prox
 | `retry` | Existing eligible plain retry behavior | False disables the extra legacy retry | Rejected |
 | `overall_timeout_ms`, `attempt_timeout_ms` | Existing policy behavior | Rejected | Rejected |
 
-An explicit `timeout_ms` still conflicts with `overall_timeout_ms`, including explicit zero or null. Browser operations do not inherit plain idle; explicitly positive idle remains invalid. Diagnose uses the same effective timeout defaults and preserves explicit idle zero when exporting. Its FlareSolverr reference rejects nonzero idle (use explicit zero); plain and curl exchanges use the shared idle wrapper. Existing transport/method/retry/solver restrictions remain unchanged
+An explicit `timeout_ms` still conflicts with `overall_timeout_ms`, including explicit zero or null. Browser operations do not inherit plain idle; explicitly positive idle remains invalid. Diagnose uses the same effective timeout defaults and preserves explicit idle zero when exporting. Its curl and FlareSolverr references reject nonzero idle (use explicit zero); plain uses the shared idle wrapper. Existing transport/method/retry/solver restrictions remain unchanged
 
 Mode, method, result type, retry policy and overall/attempt budgets stay in the Operation contract, not an implicit administrator profile. A caller can always supply its own supported timeout and retry requirements, including longer policy budgets. Host pacing, breaker thresholds, protocol limits and validation bounds remain algorithmic constraints in code
 

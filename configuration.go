@@ -169,7 +169,9 @@ type configurationFlags struct {
 func addConfigurationFlags(flags *flag.FlagSet) *configurationFlags {
 	options := &configurationFlags{}
 	flags.StringVar(&options.path, "config", "", "частичный JSON override штатной конфигурации")
-	flags.StringVar(&options.legacy, "proxy-config", "", "прежний JSON прокси; несовместим с --config")
+	if flags.Name() != "fetch" {
+		flags.StringVar(&options.legacy, "proxy-config", "", "прежний JSON прокси; несовместим с --config")
+	}
 	flags.BoolVar(&options.print, "print-config", false, "показать эффективную конфигурацию без endpoint и завершиться")
 	return options
 }
