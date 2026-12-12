@@ -93,6 +93,12 @@ document.querySelector('#more').onclick = async function () {
 }
 
 func TestBrowserReportsTheDocumentAfterNavigation(t *testing.T) {
+	for _, waitUntil := range []string{"load", "domcontentloaded"} {
+		t.Run(waitUntil, func(t *testing.T) { testBrowserReportsTheDocumentAfterNavigation(t, waitUntil) })
+	}
+}
+
+func testBrowserReportsTheDocumentAfterNavigation(t *testing.T, waitUntil string) {
 	executable := browserExecutable(t)
 	donor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Page", r.URL.Path)
@@ -112,7 +118,7 @@ func TestBrowserReportsTheDocumentAfterNavigation(t *testing.T) {
 	defer browser.Close()
 	handler := &FetchHandler{Browser: browser}
 	// A cold Chrome start on a shared runner can exceed the normal request timeout.
-	operation := `{"mode":"browser","timeout_ms":30000,"request":{"url":"` + donor.URL
+	operation := `{"mode":"browser","wait_until":"` + waitUntil + `","timeout_ms":30000,"request":{"url":"` + donor.URL
 	result := decodeResult(t, postOperation(t, handler, operation+
 		`/catalog"},"steps":[{"action":"click","selector":"#open"},{"action":"wait_for","selector":"#details"}],`+
 		`"result":{"type":"text","selector":"#details"}}`))
