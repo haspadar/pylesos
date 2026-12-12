@@ -100,7 +100,7 @@ func TestBrowserReadinessResponsesAndRetry(t *testing.T) {
 				case "/start":
 					n := calls.Add(1)
 					if test.redirect {
-						http.Redirect(w, r, "/final", 302)
+						http.Redirect(w, r, "/final", http.StatusFound)
 						return
 					}
 					w.Header().Set("Content-Type", "text/html")

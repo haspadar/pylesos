@@ -14,11 +14,17 @@ import (
 )
 
 func TestBrowserInitialNavigationPolicy(t *testing.T) {
+	for _, waitUntil := range []string{"load", "domcontentloaded"} {
+		t.Run(waitUntil, func(t *testing.T) { testBrowserInitialNavigationPolicy(t, waitUntil) })
+	}
+}
+
+func testBrowserInitialNavigationPolicy(t *testing.T, waitUntil string) {
 	browser := NewBrowserFetcher(browserExecutable(t), false)
 	defer browser.Close()
 	warm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "Ready") }))
 	defer warm.Close()
-	decodeResult(t, postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q}}`, warm.URL)))
+	decodeResult(t, postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","timeout_ms":30000,"request":{"url":%q}}`, warm.URL)))
 	for _, test := range []struct {
 		name                        string
 		status                      int
@@ -82,7 +88,7 @@ func TestBrowserInitialNavigationPolicy(t *testing.T) {
 				fields += "," + fmt.Sprintf(test.result, upstream.URL)
 			}
 			started := time.Now()
-			response := postOperation(t, handler, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q}%s}`, upstream.URL+"/start", fields))
+			response := postOperation(t, handler, fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","timeout_ms":30000,"request":{"url":%q}%s}`, upstream.URL+"/start", fields))
 			result := decodeResult(t, response)
 			if navigations.Load() != test.wantNavigations || clicks.Load() != test.wantClicks || result.Status != test.wantStatus {
 				t.Fatalf("navigations=%d clicks=%d result=%+v", navigations.Load(), clicks.Load(), result)
@@ -198,6 +204,12 @@ func TestBrowserPolicyCancellationBeforeNavigation(t *testing.T) {
 }
 
 func TestBrowserPolicyDoesNotReplayForeignRedirect(t *testing.T) {
+	for _, waitUntil := range []string{"load", "domcontentloaded"} {
+		t.Run(waitUntil, func(t *testing.T) { testBrowserPolicyDoesNotReplayForeignRedirect(t, waitUntil) })
+	}
+}
+
+func testBrowserPolicyDoesNotReplayForeignRedirect(t *testing.T, waitUntil string) {
 	browser := NewBrowserFetcher(browserExecutable(t), false)
 	defer browser.Close()
 	var starts, finals atomic.Int32
@@ -218,7 +230,7 @@ func TestBrowserPolicyDoesNotReplayForeignRedirect(t *testing.T) {
 		http.Redirect(w, r, foreign, http.StatusFound)
 	}))
 	defer source.Close()
-	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1}}`, source.URL+"/start"))
+	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","timeout_ms":30000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1}}`, source.URL+"/start"))
 	result := decodeResult(t, response)
 	if result.Status != 503 || starts.Load() != 1 || finals.Load() != 1 {
 		t.Fatalf("starts=%d finals=%d result=%+v", starts.Load(), finals.Load(), result)
