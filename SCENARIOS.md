@@ -15,6 +15,25 @@ Send one JSON document with `Content-Type: application/json` to `POST /fetch`. T
 
 Use `results` to request one or more named values. For a single string in the legacy `body` field, use `result` in browser mode or omit the selection in plain mode.
 
+## Use proxies and run operations concurrently
+
+The operator defines proxy and pool names in the [server configuration](README.md#proxy-routes-and-concurrency). Use those names in the top-level `proxy` field. This example takes the next exit from the `outbound` pool:
+
+```json
+{
+  "mode": "browser",
+  "proxy": "outbound",
+  "request": {"url": "https://example.invalid/catalog"},
+  "result": {"type": "html"}
+}
+```
+
+To run two jobs through specific endpoints, send separate concurrent `POST /fetch` requests with `"proxy": "east"` and `"proxy": "west"`. Use the pool name in both requests to let the service select their endpoints in round-robin order across all callers. The same field works in `plain`, including a chain defined with `requests`. Each operation keeps its assigned exit for its entire lifetime. In plain mode this covers the HTTP chain, redirects and automatic retry. In browser mode it covers navigation, page requests and subresources.
+
+Use concurrent HTTP calls for independent operations. Items in `requests` run sequentially as one plain operation. The server applies its per-host limit and pacing, plus any configured global limit. To overlap browser operations, set `browser_concurrency` in the configuration or pass `--browser-concurrency` at startup. The browser limit defaults to one. A full limit returns service HTTP 503 with an `error` field.
+
+An unknown name returns HTTP 400. A browser route must use endpoints without URL credentials. Operations using a configured proxy cannot also request `cloudflare: true`.
+
 ## Send target request headers
 
 Use this plain operation for a JSON endpoint, replacing the `.invalid` URL with an authorized endpoint:
@@ -108,7 +127,7 @@ The option preserves arbitrary bytes, including invalid UTF-8. It applies to the
 
 Run `go run . serve` for the default 20 operations per source host, or `go run . serve --host-concurrency 8` for an explicit limit. With Compose, use `docker compose up --build -d` for the default or `HOBOT_HOST_CONCURRENCY=8 docker compose up --build -d` for an explicit limit.
 
-Clients may send concurrent plain file operations with `body_encoding: "base64"`. Plain and browser share the configured host slots, including operations waiting to start. Starts remain spaced by 250 ms per host; each other host has independent slots and pacing. A full host returns service HTTP 503 with `error`, so check that before decoding the file. Chromium still allows only one active browser scenario. Chains reserve every listed source host for the full operation; redirects and page subresources do not acquire extra slots.
+Clients may send concurrent plain file operations with `body_encoding: "base64"`. Plain and browser share the configured host slots, including operations waiting to start. Starts remain spaced by 250 ms per host; each other host has independent slots and pacing. A full host returns service HTTP 503 with `error`, so check that before decoding the file. Chromium defaults to one active scenario. See [browser and global limits](#use-proxies-and-run-operations-concurrently) to configure concurrency. Chains reserve every listed source host for the full operation; redirects and page subresources do not acquire extra slots.
 
 ## Fetch a page behind Cloudflare
 

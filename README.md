@@ -6,7 +6,7 @@ Use `plain` for HTTP requests and `browser` when you need JavaScript, page inter
 
 ## Start here for agents
 
-Read [SCENARIOS.md](SCENARIOS.md) before building a request or integrating Hobot. It shows how to select JSON fields, run browser clicks and waits, capture AJAX responses, set request headers, and download binary files.
+Read [SCENARIOS.md](SCENARIOS.md) before building a request or integrating Hobot. It shows how to select JSON fields, run browser clicks and waits, capture AJAX responses, set request headers, download binary files, and [send concurrent requests through proxy pools](SCENARIOS.md#use-proxies-and-run-operations-concurrently).
 
 ## Quick start with Docker
 
