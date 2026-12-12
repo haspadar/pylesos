@@ -16,6 +16,11 @@ type retryFetcher struct{ next Fetcher }
 
 func (f retryFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 	if o.RetryPolicy != nil && o.Mode != "browser" {
+		if o.RetryPolicy.RedirectHosts != nil {
+			state := newRedirectRetryState(ctx)
+			defer func() { state.release(ctx.Err() != nil) }()
+			ctx = context.WithValue(ctx, redirectRetryKey{}, state)
+		}
 		return f.fetchPolicy(ctx, o)
 	}
 	result, err := f.next.Fetch(ctx, o)

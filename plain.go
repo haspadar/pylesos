@@ -34,12 +34,22 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 	if o.IdleTimeoutMS > 0 {
 		transport = &idleTransport{next: transport, timeout: time.Duration(o.IdleTimeoutMS) * time.Millisecond}
 	}
-	client := &http.Client{Transport: transport, Jar: jar, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	var cookies http.CookieJar = jar
+	state, redirectRetry := ctx.Value(redirectRetryKey{}).(*redirectRetryState)
+	if redirectRetry {
+		cookies = state.jar
+		transport = redirectRetryTransport{next: transport, policy: o.RetryPolicy, state: state}
+	}
+	client := &http.Client{Transport: transport, Jar: cookies, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return fmt.Errorf("too many redirects")
 		}
 		if !validURL(req.URL.String()) {
 			return fmt.Errorf("invalid redirect URL")
+		}
+		if redirectRetry && (!o.RetryPolicy.allowsRedirectURL(req.URL.String()) ||
+			(req.Response != nil && len(req.Response.Header.Values("Cf-Mitigated")) != 0)) {
+			return http.ErrUseLastResponse
 		}
 		if !sameOrigin(req.URL, via[0].URL) {
 			// A different origin is outside the scope of the supplied credentials.
@@ -52,6 +62,9 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 		return nil
 	}}
 	var result Result
+	if redirectRetry {
+		result.recovery = state.outcomes
+	}
 	if len(o.Requests) > 1 {
 		result.recovery = make(map[string]fetchOutcome)
 	}

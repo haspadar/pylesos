@@ -19,10 +19,11 @@ const maxOverallTimeoutMS = 1800000
 
 // RetryPolicy replaces the legacy one-retry rule for an eligible operation.
 type RetryPolicy struct {
-	Attempts     int   `json:"attempts"`
-	BackoffMS    int   `json:"backoff_ms"`
-	MaxBackoffMS int   `json:"max_backoff_ms"`
-	Statuses     []int `json:"statuses"`
+	Attempts      int      `json:"attempts"`
+	BackoffMS     int      `json:"backoff_ms"`
+	MaxBackoffMS  int      `json:"max_backoff_ms"`
+	Statuses      []int    `json:"statuses"`
+	RedirectHosts []string `json:"redirect_hosts,omitempty"`
 }
 
 func (p *RetryPolicy) UnmarshalJSON(data []byte) error {
@@ -85,6 +86,9 @@ func (o Operation) validateRetryPolicy() error {
 	if (!safeRetryOperation(o) && !safeBrowserRetryOperation(o)) || o.Requests[0].Cloudflare {
 		return fmt.Errorf("retry_policy requires one plain GET/HEAD or browser GET without body or cloudflare")
 	}
+	if err := o.validateRedirectHosts(); err != nil {
+		return err
+	}
 	if p.Attempts < 1 || p.Attempts > 10 {
 		return fmt.Errorf("retry_policy attempts must be 1..10")
 	}
@@ -137,6 +141,8 @@ func (p RetryPolicy) delay(retry int) time.Duration {
 
 func (f retryFetcher) fetchPolicy(ctx context.Context, o Operation) (Result, error) {
 	p := o.RetryPolicy
+	var previous Result
+	var previousErr error
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return Result{}, err
@@ -144,6 +150,12 @@ func (f retryFetcher) fetchPolicy(ctx context.Context, o Operation) (Result, err
 		result, err := f.fetchAttempt(ctx, o)
 		if ctx.Err() != nil {
 			return Result{}, ctx.Err()
+		}
+		if errors.Is(err, errRetryAdmissionBudget) {
+			if attempt > 0 {
+				return previous, previousErr
+			}
+			return result, err
 		}
 		if attempt+1 >= p.Attempts || !policyFailure(o, result, err) {
 			return result, err
@@ -161,7 +173,7 @@ func (f retryFetcher) fetchPolicy(ctx context.Context, o Operation) (Result, err
 		}
 		// Rate-limit opt-in keeps all retries behind the shared host pacer.
 		// The lease and route are owned by the outer operation, not reacquired.
-		if slices.Contains(p.Statuses, http.StatusTooManyRequests) {
+		if slices.Contains(p.Statuses, http.StatusTooManyRequests) && p.RedirectHosts == nil {
 			if lease, ok := ctx.Value(retryLeaseKey{}).(hostLease); ok {
 				deadline, _ := ctx.Deadline()
 				admitted, waitErr := lease.waitBefore(ctx, deadline)
@@ -173,6 +185,7 @@ func (f retryFetcher) fetchPolicy(ctx context.Context, o Operation) (Result, err
 				}
 			}
 		}
+		previous, previousErr = result, err
 	}
 }
 
@@ -190,7 +203,8 @@ func (f retryFetcher) fetchAttempt(ctx context.Context, o Operation) (Result, er
 }
 
 func policyFailure(o Operation, result Result, err error) bool {
-	if !sameUpstreamHost(o.Requests[0], result, err) || result.Headers.Get("Cf-Mitigated") != "" {
+	if !retryHostAllowed(o, result, err) || result.Headers.Get("Cf-Mitigated") != "" ||
+		(o.RetryPolicy.RedirectHosts != nil && len(result.Headers.Values("Cf-Mitigated")) != 0) {
 		return false
 	}
 	if result.Status == http.StatusTooManyRequests {

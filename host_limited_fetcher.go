@@ -36,6 +36,11 @@ func (f hostLimitedFetcher) Fetch(ctx context.Context, o Operation) (Result, err
 	}
 	result, err := f.next.Fetch(context.WithValue(ctx, retryLeaseKey{}, lease), o)
 	outcome = failureOutcome(ctx, o, result, err)
+	if o.RetryPolicy != nil && o.RetryPolicy.RedirectHosts != nil && ctx.Err() == nil {
+		for host := range hosts {
+			outcome = result.recovery[host]
+		}
+	}
 	if ctx.Err() == nil {
 		recovery = result.recovery
 		if len(o.Steps) != 0 && result.Status != 0 {

@@ -1,0 +1,11 @@
+{
+  "request": {"url": "https://entry.example.invalid/catalog?city=all"},
+  "retry_policy": {
+    "attempts": 3,
+    "backoff_ms": 500,
+    "statuses": [429, 502, 503, 504],
+    "redirect_hosts": ["entry.example.invalid", "catalog.example.invalid"]
+  },
+  "overall_timeout_ms": 60000,
+  "attempt_timeout_ms": 15000
+}
