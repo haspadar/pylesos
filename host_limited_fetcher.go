@@ -11,6 +11,7 @@ import (
 type hostLimitedFetcher struct {
 	next   Fetcher
 	policy *hostPolicy
+	route  string
 }
 
 func (f hostLimitedFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
@@ -18,7 +19,7 @@ func (f hostLimitedFetcher) Fetch(ctx context.Context, o Operation) (Result, err
 	if err != nil {
 		return Result{}, err
 	}
-	lease, err := f.policy.acquire(hosts, time.Now())
+	lease, err := f.policy.acquire(hosts, f.route, time.Now())
 	if err != nil {
 		return Result{}, err
 	}

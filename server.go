@@ -15,6 +15,11 @@ import (
 type FetchHandler struct {
 	Plain   Fetcher
 	Browser Fetcher
+
+	proxies        map[string]Fetcher
+	browserProxies map[string]Fetcher
+	pools          map[string]*proxyPool
+	slots          chan struct{}
 }
 
 func (h *FetchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -45,11 +50,22 @@ func (h *FetchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.slots != nil {
+		select {
+		case h.slots <- struct{}{}:
+			defer func() { <-h.slots }()
+		default:
+			writeError(w, http.StatusServiceUnavailable, "operation concurrency limit reached")
+			return
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), operation.timeout())
 	defer cancel()
-	fetcher := h.Plain
-	if operation.Mode == "browser" {
-		fetcher = h.Browser
+	fetcher, err := h.operationFetcher(operation)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	result, err := fetcher.Fetch(ctx, operation)
 	if err != nil {
@@ -65,6 +81,37 @@ func (h *FetchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, result)
+}
+
+func (h *FetchHandler) operationFetcher(operation Operation) (Fetcher, error) {
+	if operation.Proxy == "" {
+		if operation.Mode == "browser" {
+			return h.Browser, nil
+		}
+		return h.Plain, nil
+	}
+	for _, request := range operation.Requests {
+		if request.Cloudflare {
+			return nil, errors.New("proxy routing cannot be combined with cloudflare")
+		}
+	}
+	name := operation.Proxy
+	if pool := h.pools[name]; pool != nil {
+		if operation.Mode == "browser" && !pool.browserCompatible {
+			return nil, errors.New("browser proxy pool contains an endpoint with URL credentials")
+		}
+		name = pool.choose()
+	}
+	if h.proxies[name] == nil {
+		return nil, errors.New("unknown proxy or pool")
+	}
+	if operation.Mode == "browser" {
+		if fetcher := h.browserProxies[name]; fetcher != nil {
+			return fetcher, nil
+		}
+		return nil, errors.New("browser proxy does not support URL credentials")
+	}
+	return h.proxies[name], nil
 }
 
 func decodeOperation(body io.Reader) (Operation, error) {
@@ -117,7 +164,11 @@ type solverConfig struct {
 	backoff  time.Duration
 }
 
-func serve(ctx context.Context, address string, solver solverConfig, headed, allowWildcard bool, hostConcurrency, plainBase64Limit int) error {
+func serve(ctx context.Context, address string, solver solverConfig, headed, allowWildcard bool, hostConcurrency, plainBase64Limit int, config proxyConfig) error {
+	routes, err := config.routes()
+	if err != nil {
+		return err
+	}
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return err
@@ -132,7 +183,11 @@ func serve(ctx context.Context, address string, solver solverConfig, headed, all
 	}
 	transport := defaultTransport.Clone()
 	defer transport.CloseIdleConnections()
-	browser := NewBrowserFetcher("", headed)
+	browserConcurrency := 1
+	if config.BrowserConcurrency != nil {
+		browserConcurrency = *config.BrowserConcurrency
+	}
+	browser := newBrowserFetcher("", headed, browserConcurrency)
 	defer browser.Close()
 
 	policy := &hostPolicy{hosts: make(map[string]*hostState), concurrency: hostConcurrency}
@@ -146,6 +201,26 @@ func serve(ctx context.Context, address string, solver solverConfig, headed, all
 	handler := &FetchHandler{
 		Plain:   plain,
 		Browser: hostLimitedFetcher{next: browser, policy: policy},
+	}
+	handler.pools = routes.pools
+	handler.proxies = make(map[string]Fetcher, len(routes.endpoints))
+	handler.browserProxies = make(map[string]Fetcher, len(routes.endpoints))
+	if config.MaxConcurrency > 0 {
+		handler.slots = make(chan struct{}, config.MaxConcurrency)
+	}
+	for name, endpoint := range routes.endpoints {
+		proxyTransport := transport.Clone()
+		proxyTransport.Proxy = http.ProxyURL(endpoint)
+		defer proxyTransport.CloseIdleConnections()
+		proxyHTTP := &PlainFetcher{Transport: proxyTransport, Base64Limit: plainBase64Limit}
+		handler.proxies[name] = hostLimitedFetcher{next: retryFetcher{next: proxyHTTP}, policy: policy, route: name}
+		if endpoint.User == nil {
+			proxy := endpoint.Scheme + "://" + endpoint.Host
+			if endpoint.Scheme == "socks5h" {
+				proxy = "socks5://" + endpoint.Host
+			}
+			handler.browserProxies[name] = hostLimitedFetcher{next: browserProxyFetcher{browser: browser, proxy: proxy}, policy: policy, route: name}
+		}
 	}
 	server := &http.Server{
 		Addr:              address,

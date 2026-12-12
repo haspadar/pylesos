@@ -22,6 +22,7 @@ const (
 )
 
 type Operation struct {
+	Proxy        string           `json:"proxy,omitempty"`
 	Mode         string           `json:"mode"`
 	BodyEncoding string           `json:"body_encoding,omitempty"`
 	Request      *Request         `json:"request,omitempty"`
