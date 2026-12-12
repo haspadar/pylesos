@@ -109,6 +109,9 @@ func TestBrowserInitialNavigationPolicy(t *testing.T) {
 func TestBrowserPolicyNeverReplaysAfterNavigation(t *testing.T) {
 	browser := NewBrowserFetcher(browserExecutable(t), false)
 	defer browser.Close()
+	warm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "Ready") }))
+	defer warm.Close()
+	decodeResult(t, postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q}}`, warm.URL)))
 	for _, fields := range []string{
 		`"steps":[{"action":"click","selector":"#missing"}]`,
 		`"result":{"type":"text","selector":"#missing"}`,
