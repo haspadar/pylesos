@@ -26,6 +26,7 @@ type Operation struct {
 	OverallTimeoutMS int          `json:"overall_timeout_ms,omitempty"`
 	AttemptTimeoutMS int          `json:"attempt_timeout_ms,omitempty"`
 	timeoutSet       bool
+	idleTimeoutSet   bool
 	Retry            optionalBool     `json:"retry,omitzero"`
 	Proxy            string           `json:"proxy,omitempty"`
 	Mode             string           `json:"mode"`
@@ -147,7 +148,7 @@ func (o *Operation) validate() error {
 		}
 	}
 	if o.TimeoutMS == 0 {
-		o.TimeoutMS = 10000
+		o.TimeoutMS = shippedConfiguration().RequestDefaults.TimeoutMS
 	}
 	if o.TimeoutMS < 1 || o.TimeoutMS > 300000 {
 		return fmt.Errorf("timeout_ms must be 1..300000")

@@ -48,7 +48,7 @@ func (t diagnosticCurlTransport) RoundTrip(req *http.Request) (*http.Response, e
 		_ = pipe.Close()
 		return nil, errors.New("эталонный curl не запущен")
 	}
-	reader := bufio.NewReader(io.LimitReader(pipe, defaultPlainBase64Limit+(64<<10)))
+	reader := bufio.NewReader(io.LimitReader(pipe, int64(defaultPlainBase64Limit)+(64<<10)))
 	for i := 0; i < 16; i++ {
 		// curl's HTTP/2 and HTTP/3 dump uses "HTTP/2" / "HTTP/3".
 		// net/http's HTTP message parser requires the equivalent dotted version.

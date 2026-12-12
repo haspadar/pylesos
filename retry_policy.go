@@ -58,12 +58,15 @@ func (o *Operation) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("%s must not be null", name)
 		}
 	}
+	*o = Operation{}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode((*operationJSON)(o)); err != nil {
 		return err
 	}
 	_, o.timeoutSet = fields["timeout_ms"]
+	idle, present := fields["idle_timeout_ms"]
+	o.idleTimeoutSet = present && !bytes.Equal(bytes.TrimSpace(idle), []byte("null"))
 	for name, value := range map[string]int{"overall_timeout_ms": o.OverallTimeoutMS, "attempt_timeout_ms": o.AttemptTimeoutMS} {
 		if _, ok := fields[name]; ok && value == 0 {
 			return fmt.Errorf("%s must be positive", name)

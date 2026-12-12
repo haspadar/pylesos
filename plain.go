@@ -17,7 +17,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-const defaultPlainBase64Limit = 100 << 20
+var defaultPlainBase64Limit = shippedConfiguration().Serve.PlainBase64Limit
 
 type PlainFetcher struct {
 	Transport   http.RoundTripper

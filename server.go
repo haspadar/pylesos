@@ -13,8 +13,9 @@ import (
 )
 
 type FetchHandler struct {
-	Plain   Fetcher
-	Browser Fetcher
+	defaults *requestDefaults
+	Plain    Fetcher
+	Browser  Fetcher
 
 	proxies        map[string]Fetcher
 	browserProxies map[string]Fetcher
@@ -39,7 +40,7 @@ func (h *FetchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	operation, err := decodeOperation(http.MaxBytesReader(w, r.Body, maxInput))
+	operation, err := decodeOperationWithDefaults(http.MaxBytesReader(w, r.Body, maxInput), h.defaults)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
@@ -121,6 +122,10 @@ func (h *FetchHandler) operationFetcher(operation Operation) (Fetcher, error) {
 }
 
 func decodeOperation(body io.Reader) (Operation, error) {
+	return decodeOperationWithDefaults(body, nil)
+}
+
+func decodeOperationWithDefaults(body io.Reader, defaults *requestDefaults) (Operation, error) {
 	decoder := json.NewDecoder(body)
 	decoder.DisallowUnknownFields()
 	var operation Operation
@@ -133,6 +138,9 @@ func decodeOperation(body io.Reader) (Operation, error) {
 		return Operation{}, errors.New("expected one JSON document")
 	case !errors.Is(err, io.EOF):
 		return Operation{}, fmt.Errorf("invalid JSON document: %w", err)
+	}
+	if defaults != nil {
+		defaults.apply(&operation)
 	}
 	if err := operation.validate(); err != nil {
 		return Operation{}, err
@@ -189,7 +197,7 @@ func serve(ctx context.Context, address string, solver solverConfig, headed, all
 	}
 	transport := defaultTransport.Clone()
 	defer transport.CloseIdleConnections()
-	browserConcurrency := 1
+	browserConcurrency := shippedConfiguration().Serve.BrowserConcurrency
 	if config.BrowserConcurrency != nil {
 		browserConcurrency = *config.BrowserConcurrency
 	}
@@ -205,8 +213,9 @@ func serve(ctx context.Context, address string, solver solverConfig, headed, all
 	}
 	plain := hostLimitedFetcher{next: retryFetcher{next: inner}, policy: policy}
 	handler := &FetchHandler{
-		Plain:   plain,
-		Browser: hostLimitedFetcher{next: browser, policy: policy},
+		Plain:    plain,
+		defaults: config.requestDefaults,
+		Browser:  hostLimitedFetcher{next: browser, policy: policy},
 	}
 	handler.pools = routes.pools
 	handler.proxies = make(map[string]Fetcher, len(routes.endpoints))

@@ -4,6 +4,7 @@ Start Hobot with the [quick start](../README.md#quick-start-with-docker). Run re
 
 | Scenario | Request |
 | --- | --- |
+| [Configure defaults and verify caller overrides locally](configuration/) | Executable loopback fixture and partial override |
 | [Diagnose an authorized source and export an Operation](diagnose/) | [Plan](diagnose/plan.json), executable local fixture |
 | [Use a proxy pool or choose a specific exit](proxy-routing/) | [JSON](proxy-routing/request.json) |
 | [Send an ordered HTTP chain](http-chain/) | [JSON](http-chain/request.json) |

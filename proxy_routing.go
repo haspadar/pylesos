@@ -13,6 +13,7 @@ import (
 )
 
 type proxyConfig struct {
+	requestDefaults    *requestDefaults
 	BrowserConcurrency *int                `json:"browser_concurrency"`
 	MaxConcurrency     int                 `json:"max_concurrency"`
 	Proxies            map[string]string   `json:"proxies"`
