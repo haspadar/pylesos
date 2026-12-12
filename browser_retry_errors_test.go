@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
@@ -205,5 +206,45 @@ func TestBrowserExplicitTransportFailures(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestBrowserExplicitNavigationCancellation(t *testing.T) {
+	browser := NewBrowserFetcher(browserExecutable(t), false)
+	defer browser.Close()
+	started, stopped := make(chan struct{}), make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/start" {
+			close(started)
+			<-r.Context().Done()
+			close(stopped)
+			return
+		}
+		_, _ = io.WriteString(w, "warm")
+	}))
+	defer upstream.Close()
+	decodeResult(t, postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q}}`, upstream.URL+"/warm")))
+	operation, err := decodeOperation(strings.NewReader(fmt.Sprintf(`{"mode":"browser","request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1,"errors":["transport","timeout"]}}`, upstream.URL+"/start")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := browser.Fetch(ctx, operation); done <- err }()
+	<-started
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("error=%v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancellation did not finish operation")
+	}
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("navigation request outlived cancellation")
 	}
 }

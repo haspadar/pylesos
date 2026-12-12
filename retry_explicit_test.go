@@ -227,3 +227,25 @@ func TestExplicitPostSameOriginRedirectPreservesBody(t *testing.T) {
 		})
 	}
 }
+
+func TestExplicitPostDoesNotGainHiddenIdempotencyRetries(t *testing.T) {
+	for _, body := range []string{``, `,"body":"original bytes"`} {
+		t.Run(body, func(t *testing.T) {
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				conn, _, err := http.NewResponseController(w).Hijack()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				_ = conn.Close()
+			}))
+			defer upstream.Close()
+			response := postOperation(t, &FetchHandler{Plain: retryFetcher{next: &PlainFetcher{}}}, fmt.Sprintf(`{"request":{"method":"POST","url":%q,"headers":{"Idempotency-Key":"unchanged"}%s},"retry_policy":{"attempts":2,"backoff_ms":1,"read_only_post":true,"errors":[]}}`, upstream.URL, body))
+			if calls.Load() != 1 || response.Code != 502 {
+				t.Fatalf("calls=%d API=%d %s", calls.Load(), response.Code, response.Body)
+			}
+		})
+	}
+}

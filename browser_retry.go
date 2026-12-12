@@ -194,6 +194,10 @@ func (s *initialNavigationState) observe(event any) {
 		if e.FrameID == s.frame && e.Type == network.ResourceTypeDocument {
 			s.unsafe = true
 		}
+	case *network.EventResponseReceivedExtraInfo:
+		if s.request != "" && e.RequestID == s.request {
+			s.unsafe = true
+		}
 	case *page.EventFrameNavigated:
 		if e.Frame.ID == s.frame && e.Frame.URL != "chrome-error://chromewebdata/" {
 			s.unsafe = true
