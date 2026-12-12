@@ -12,6 +12,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"strings"
+	"time"
 
 	"golang.org/x/net/publicsuffix"
 )
@@ -29,7 +30,11 @@ func (f *PlainFetcher) Fetch(ctx context.Context, o Operation) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	client := &http.Client{Transport: f.Transport, Jar: jar, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	transport := f.Transport
+	if o.IdleTimeoutMS > 0 {
+		transport = &idleTransport{next: transport, timeout: time.Duration(o.IdleTimeoutMS) * time.Millisecond}
+	}
+	client := &http.Client{Transport: transport, Jar: jar, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return fmt.Errorf("too many redirects")
 		}

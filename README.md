@@ -117,6 +117,7 @@ Send one JSON document with `Content-Type: application/json` to `POST /fetch`. U
 | `proxy` | Optional name of a configured proxy or rotating pool for the whole operation |
 | `body_encoding` | Optional `base64` for a single-result plain operation; encodes the final response bytes in `body` and adds the same field to the response |
 | `timeout_ms` | Operation timeout in milliseconds; defaults to 10000 and accepts 1–300000 |
+| `idle_timeout_ms` | Plain upstream inactivity limit in milliseconds; integer 0–300000, zero or omission disables it |
 
 Requests require an HTTP(S) URL. The method defaults to `GET`; allowed methods are GET, HEAD, POST, PUT, PATCH, DELETE, and OPTIONS. Headers are string-valued. A string body is sent as-is; an object or array is sent as JSON and gets `Content-Type: application/json` unless supplied. Plain mode accepts 1–8 requests. A plain request may set `cloudflare` to `true` to solve Cloudflare and apply the pass; see [Cloudflare bypass](#cloudflare-bypass). Browser mode requires exactly one GET request without a body and supports only `Accept`, `Accept-Language`, and `User-Agent` headers. A `wait_for` action waits for its element to become visible. `wait_for_response` matches the exact method and URL and saves the response using `save_as`; `response_body` selects it using `from`. HTML and text results include the current document status and headers; a captured response includes the matched response status and headers.
 
@@ -137,6 +138,25 @@ Configure the byte limit with `go run . serve --plain-base64-limit 104857600`, o
 Base64 uses `4 * ceil(bytes / 3)` characters, about 4/3 of the source size: 100 MiB becomes 139810136 characters (about 133.33 MiB), plus the JSON envelope. Size client response buffers and reverse-proxy limits accordingly. Bodies are buffered before encoding and JSON serialization, so peak process memory is higher than source plus encoded size, including transient read/encoding buffers and garbage collection. Twenty simultaneous 100 MiB bodies alone total 1.95 GiB raw plus 2.60 GiB encoded; temporary copies and JSON buffers can take the process well above 4.56 GiB. The existing per-host default of 20 is not a global memory budget: other hosts have independent slots, and serialization may outlive a host slot. Use the existing `--host-concurrency` / `HOBOT_HOST_CONCURRENCY` and caller concurrency controls to fit available memory; the 100 MiB default does not guarantee twenty maximum-sized downloads fit a small machine.
 
 Omitting the option or setting it to an empty string preserves the existing text response and omits the response marker. Unsupported encodings and combinations with browser mode or named `results` return HTTP 400.
+
+### Independent overall and idle limits
+
+For plain operations, opt in to an upstream inactivity limit separately from the overall deadline:
+
+```json
+{
+  "mode": "plain",
+  "timeout_ms": 6000,
+  "idle_timeout_ms": 1000,
+  "request": {"url": "https://example.invalid/export"}
+}
+```
+
+This allows a transfer lasting more than one second while body reads keep making progress, but stops a silent upstream after one second. `timeout_ms` still caps the entire operation, including admission, solving, chains and retries. `idle_timeout_ms` is an integer from 0 to 300000; omission or zero leaves existing behavior unchanged. Positive values require plain mode; invalid values return HTTP 400. Null has the same zero-value behavior as the existing integer timeout field.
+
+Each outgoing HTTP exchange starts its idle timer at transport entry, including connection setup and sending the request, until complete final response headers arrive. Partial header bytes and interim responses do not reset this phase: this is a complete-header wait limit, not a byte-accurate header inactivity detector. After headers, each nonempty body read resets the timer. With the standard HTTP transport, automatic gzip progress is observed on compressed body reads before decompression; caller-supplied content encodings keep their usual behavior. Transport buffering and HTTP framing mean this is read-progress timing, not packet timing.
+
+Redirects and chain requests each get a fresh idle interval, using the same operation deadline and selected proxy. Admission pacing and solver work are outside the idle timer. Cancellation still interrupts the operation. Exhausted idle failures return service HTTP 504 with an `error` containing `upstream idle timeout`, without a partial result. They qualify as temporary network failures under the existing bounded retry policy; they do not enable retries for chains or writes. A completed upstream HTTP status, including 403 or 504, remains a normal result and is separate from service timeout errors.
 
 ### Proxy routes and concurrency
 

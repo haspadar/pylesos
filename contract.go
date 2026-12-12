@@ -22,15 +22,16 @@ const (
 )
 
 type Operation struct {
-	Proxy        string           `json:"proxy,omitempty"`
-	Mode         string           `json:"mode"`
-	BodyEncoding string           `json:"body_encoding,omitempty"`
-	Request      *Request         `json:"request,omitempty"`
-	Requests     []Request        `json:"requests,omitempty"`
-	Steps        []Step           `json:"steps,omitempty"`
-	Result       *ResultSelection `json:"result,omitempty"`
-	Results      namedSelections  `json:"results,omitempty"`
-	TimeoutMS    int              `json:"timeout_ms,omitempty"`
+	Proxy         string           `json:"proxy,omitempty"`
+	Mode          string           `json:"mode"`
+	BodyEncoding  string           `json:"body_encoding,omitempty"`
+	Request       *Request         `json:"request,omitempty"`
+	Requests      []Request        `json:"requests,omitempty"`
+	Steps         []Step           `json:"steps,omitempty"`
+	Result        *ResultSelection `json:"result,omitempty"`
+	Results       namedSelections  `json:"results,omitempty"`
+	TimeoutMS     int              `json:"timeout_ms,omitempty"`
+	IdleTimeoutMS int              `json:"idle_timeout_ms,omitempty"`
 }
 type namedSelections map[string]ResultSelection
 
@@ -122,6 +123,12 @@ func (o *Operation) validate() error {
 	}
 	if o.TimeoutMS < 1 || o.TimeoutMS > 300000 {
 		return fmt.Errorf("timeout_ms must be 1..300000")
+	}
+	if o.IdleTimeoutMS < 0 || o.IdleTimeoutMS > 300000 {
+		return fmt.Errorf("idle_timeout_ms must be 0..300000")
+	}
+	if o.IdleTimeoutMS > 0 && o.Mode != "plain" {
+		return fmt.Errorf("idle_timeout_ms requires plain mode")
 	}
 	if (o.Request == nil) == (o.Requests == nil) {
 		return fmt.Errorf("provide request or requests")

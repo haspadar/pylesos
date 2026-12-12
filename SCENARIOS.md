@@ -27,6 +27,23 @@ See [the example](examples/request-headers/).
 
 See [the example](examples/binary-download/).
 
+## Bound upstream silence independently
+
+Use a short idle limit and a longer overall deadline for plain transfers that may take time while still making progress:
+
+```json
+{
+  "mode": "plain",
+  "timeout_ms": 6000,
+  "idle_timeout_ms": 1000,
+  "request": {"url": "https://files.example.invalid/export"}
+}
+```
+
+A three-second body transfer succeeds when reads arrive less than one second apart; a silent upstream fails after the idle interval. The overall six-second deadline still caps the complete operation and any eligible retry. Zero or omission disables idle control; positive values are plain-only integers up to 300000. Check service HTTP 504 with `error` separately from an upstream HTTP status in a successful API result.
+
+The first phase waits for complete response headers from transport entry, including connect and request transmission. Partial headers do not reset it. Body timing observes nonempty transport reads, before automatic gzip decompression with the standard HTTP transport. Redirects and each chain request restart the idle interval while keeping the overall deadline and proxy. See [phase precision and retry rules](README.md#independent-overall-and-idle-limits).
+
 ## Parallel file downloads
 
 See [the example](examples/binary-download/README.md#parallel-file-downloads).
