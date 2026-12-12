@@ -95,7 +95,7 @@ document.body.appendChild(result);
 		t.Run(tc.name, func(t *testing.T) {
 			agent := tc.agent
 			headers := `{"Accept":"text/html","Accept-Language":"it-IT"` + tc.header + `}`
-			result := decodeResult(t, postOperation(t, handler, `{"mode":"browser","request":{"url":"`+donor.URL+`","headers":`+headers+`},"steps":[{"action":"wait_for","selector":"#observed"}],"result":{"type":"text","selector":"#observed"}}`))
+			result := decodeResult(t, postOperation(t, handler, `{"mode":"browser","timeout_ms":30000,"request":{"url":"`+donor.URL+`","headers":`+headers+`},"steps":[{"action":"wait_for","selector":"#observed"}],"result":{"type":"text","selector":"#observed"}}`))
 			var observed struct {
 				Navigation http.Header
 				Fetch      http.Header
