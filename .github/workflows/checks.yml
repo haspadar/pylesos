@@ -36,7 +36,7 @@ jobs:
           "$RUNNER_TEMP/go-tools/govulncheck" ./...
       - name: Проверить код
         env:
-          SUCKER_REQUIRE_CHROME: "1"
+          HOBOT_REQUIRE_CHROME: "1"
         run: make check
       - name: Сохранить отчёт покрытия
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -75,12 +75,12 @@ jobs:
         run: |
           scan=$(mktemp -d "$RUNNER_TEMP/trivy.XXXXXX")
           trap 'rm -rf "$scan"' EXIT
-          docker image save --output "$scan/sucker-image.tar" "$(docker compose config --images)"
+          docker image save --output "$scan/hobot-image.tar" "$(docker compose config --images)"
           docker run --rm --volume "$scan:/scan" "$TRIVY_IMAGE" image \
-            --input /scan/sucker-image.tar --scanners vuln --severity HIGH,CRITICAL \
+            --input /scan/hobot-image.tar --scanners vuln --severity HIGH,CRITICAL \
             --exit-code 0 --format json --output /scan/trivy.json
           jq -e 'any(.Results[]; .Class == "os-pkgs" and .Type == "debian")
-            and any(.Results[]; .Type == "gobinary" and .Target == "usr/bin/sucker")' "$scan/trivy.json"
+            and any(.Results[]; .Type == "gobinary" and .Target == "usr/bin/hobot")' "$scan/trivy.json"
           jq -r '[.Results[].Vulnerabilities[]?] | group_by(.Severity)
             | .[] | "\(.[0].Severity): \(length)"' "$scan/trivy.json"
           cp "$scan/trivy.json" "$RUNNER_TEMP/trivy.json"

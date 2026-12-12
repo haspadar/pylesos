@@ -160,7 +160,7 @@ func TestServePlainBase64LimitLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestHostConcurrencyServerProcess$")
-	command.Env = append(os.Environ(), "SUCKER_TEST_SERVE=1", "SUCKER_TEST_ARGS=--addr "+address+" --plain-base64-limit 37")
+	command.Env = append(os.Environ(), "HOBOT_TEST_SERVE=1", "HOBOT_TEST_ARGS=--addr "+address+" --plain-base64-limit 37")
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}

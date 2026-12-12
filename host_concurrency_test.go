@@ -16,10 +16,10 @@ import (
 
 // A subprocess runs the real serve CLI without delivering signals to the test runner.
 func TestHostConcurrencyServerProcess(t *testing.T) {
-	if os.Getenv("SUCKER_TEST_SERVE") != "1" {
+	if os.Getenv("HOBOT_TEST_SERVE") != "1" {
 		return
 	}
-	if err := serveCommand(strings.Split(os.Getenv("SUCKER_TEST_ARGS"), " ")); err != nil {
+	if err := serveCommand(strings.Split(os.Getenv("HOBOT_TEST_ARGS"), " ")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -69,7 +69,7 @@ func checkServeHostConcurrency(t *testing.T, flag string, limit int) {
 		t.Fatal(err)
 	}
 	command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestHostConcurrencyServerProcess$")
-	command.Env = append(os.Environ(), "SUCKER_TEST_SERVE=1", "SUCKER_TEST_ARGS=--addr "+address+flag)
+	command.Env = append(os.Environ(), "HOBOT_TEST_SERVE=1", "HOBOT_TEST_ARGS=--addr "+address+flag)
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}

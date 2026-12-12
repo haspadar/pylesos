@@ -21,7 +21,7 @@ func main() {
 		return
 	}
 	if len(os.Args) != 3 || os.Args[1] != "fetch" {
-		fmt.Fprintln(os.Stderr, "Использование: sucker fetch <url> или sucker serve")
+		fmt.Fprintln(os.Stderr, "Использование: hobot fetch <url> или hobot serve")
 		os.Exit(1)
 	}
 
