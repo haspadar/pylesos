@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+type retryLeaseKey struct{}
+
 type hostLimitedFetcher struct {
 	next   Fetcher
 	policy *hostPolicy
@@ -32,7 +34,7 @@ func (f hostLimitedFetcher) Fetch(ctx context.Context, o Operation) (Result, err
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	result, err := f.next.Fetch(ctx, o)
+	result, err := f.next.Fetch(context.WithValue(ctx, retryLeaseKey{}, lease), o)
 	outcome = failureOutcome(ctx, o, result, err)
 	if ctx.Err() == nil {
 		recovery = result.recovery

@@ -92,17 +92,30 @@ func (p *hostPolicy) acquire(hosts map[string]struct{}, route string, now time.T
 }
 
 func (l hostLease) wait(ctx context.Context) error {
+	_, err := l.waitBefore(ctx, time.Time{})
+	return err
+}
+
+// A retry can retain its upstream response when the next permitted start is
+// already outside the overall budget. Initial admission still waits normally.
+func (l hostLease) waitBefore(ctx context.Context, deadline time.Time) (bool, error) {
 	for {
 		if err := ctx.Err(); err != nil {
-			return err
+			return false, err
 		}
 		now := time.Now()
 		start, err := l.schedule(now)
-		if err != nil || !start.After(now) {
-			return err
+		if err != nil {
+			return false, err
+		}
+		if !deadline.IsZero() && !start.Before(deadline) {
+			return false, nil
+		}
+		if !start.After(now) {
+			return true, nil
 		}
 		if err := waitUntil(ctx, start); err != nil {
-			return err
+			return false, err
 		}
 	}
 }
