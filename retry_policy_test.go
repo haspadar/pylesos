@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -304,5 +306,77 @@ func TestRetryPolicyBodyErrorDoesNotReplayRefusal(t *testing.T) {
 		if policyFailure(o, Result{Status: status}, io.ErrUnexpectedEOF) {
 			t.Fatalf("replayed status %d", status)
 		}
+	}
+}
+
+func TestRetryPolicyTemporaryDNS(t *testing.T) {
+	for _, temporary := range []bool{false, true} {
+		t.Run(fmt.Sprint(temporary), func(t *testing.T) {
+			f := &retryTransport{err: &net.DNSError{Name: "fixture.invalid", IsTemporary: temporary}}
+			o := Operation{RetryPolicy: &RetryPolicy{Attempts: 3, BackoffMS: 1, MaxBackoffMS: 2, Statuses: []int{}}, Mode: "plain", Requests: []Request{{Method: "GET", URL: "http://fixture.invalid"}}}
+			_, err := (retryFetcher{next: f}).Fetch(t.Context(), o)
+			want := 1
+			if temporary {
+				want = 3
+			}
+			if err == nil || f.calls != want {
+				t.Fatalf("temporary=%v calls=%d want=%d err=%v", temporary, f.calls, want, err)
+			}
+		})
+	}
+}
+
+func TestRetryPolicyExtendsOperationWriteDeadline(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) < 3 {
+			w.WriteHeader(500)
+		}
+	}))
+	defer upstream.Close()
+	api := httptest.NewUnstartedServer(&FetchHandler{Plain: retryFetcher{next: &PlainFetcher{}}})
+	api.Config.WriteTimeout = 100 * time.Millisecond
+	api.Start()
+	defer api.Close()
+	client := &http.Client{Timeout: 3 * time.Second}
+	response, err := client.Post(api.URL+"/fetch", "application/json", strings.NewReader(fmt.Sprintf(`{"request":{"url":%q},%s,"overall_timeout_ms":1000}`, upstream.URL, `"retry_policy":{"attempts":3,"backoff_ms":100,"max_backoff_ms":100,"statuses":[500]}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	var result Result
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != 200 || calls.Load() != 3 {
+		t.Fatalf("result=%+v calls=%d", result, calls.Load())
+	}
+}
+
+func TestRetryPolicyOverallIncludesAdmission(t *testing.T) {
+	var calls atomic.Int32
+	policy := &hostPolicy{hosts: map[string]*hostState{"fixture.invalid": {nextStart: time.Now().Add(time.Second), breakers: make(map[string]*hostBreaker)}}}
+	h := &FetchHandler{Plain: hostLimitedFetcher{next: retryFetcher{next: &countingRetryFetcher{calls: &calls}}, policy: policy}}
+	r := postOperation(t, h, `{"request":{"url":"http://fixture.invalid"},`+policyJSON+`,"overall_timeout_ms":20}`)
+	if r.Code != 504 || calls.Load() != 0 {
+		t.Fatalf("api=%d calls=%d body=%s", r.Code, calls.Load(), r.Body.String())
+	}
+}
+
+func TestRetryPolicyBodyIdleNoPartialResult(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte("partial"))
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Error(err)
+			return
+		}
+		<-r.Context().Done()
+	}))
+	defer upstream.Close()
+	r := postOperation(t, &FetchHandler{Plain: retryFetcher{next: &PlainFetcher{}}}, fmt.Sprintf(`{"request":{"url":%q},%s,"idle_timeout_ms":20}`, upstream.URL, policyJSON))
+	if r.Code != 504 || calls.Load() != 3 || strings.Contains(r.Body.String(), "partial") {
+		t.Fatalf("api=%d calls=%d body=%s", r.Code, calls.Load(), r.Body.String())
 	}
 }

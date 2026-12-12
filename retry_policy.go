@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -173,7 +174,8 @@ func policyFailure(o Operation, result Result, err error) bool {
 		if result.Status >= 400 && !slices.Contains(o.RetryPolicy.Statuses, result.Status) {
 			return false
 		}
-		return errors.Is(err, io.EOF) || temporaryFailure(result, err)
+		var dnsError *net.DNSError
+		return (errors.As(err, &dnsError) && dnsError.IsTemporary) || errors.Is(err, io.EOF) || temporaryFailure(result, err)
 	}
 	return slices.Contains(o.RetryPolicy.Statuses, result.Status)
 }
