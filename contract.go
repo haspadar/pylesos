@@ -30,6 +30,7 @@ type Operation struct {
 	Retry            optionalBool     `json:"retry,omitzero"`
 	Proxy            string           `json:"proxy,omitempty"`
 	Mode             string           `json:"mode"`
+	WaitUntil        string           `json:"wait_until,omitempty"`
 	BodyEncoding     string           `json:"body_encoding,omitempty"`
 	Request          *Request         `json:"request,omitempty"`
 	Requests         []Request        `json:"requests,omitempty"`
@@ -135,6 +136,9 @@ func (r *Request) validate() error {
 func (o *Operation) validate() error {
 	if o.Mode == "" {
 		o.Mode = "plain"
+	}
+	if o.WaitUntil != "" && (o.Mode != "browser" || (o.WaitUntil != "load" && o.WaitUntil != "domcontentloaded")) {
+		return fmt.Errorf("wait_until requires browser mode and load or domcontentloaded")
 	}
 	if o.Retry.set && o.Mode != "plain" {
 		return fmt.Errorf("retry requires plain mode")

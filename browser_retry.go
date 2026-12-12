@@ -70,7 +70,7 @@ func navigateOnce(ctx context.Context, o Operation, retry bool) (*documentWatche
 		navigationContext, cancel = context.WithTimeout(ctx, time.Duration(o.AttemptTimeoutMS)*time.Millisecond)
 		defer cancel()
 	}
-	navigation, err := chromedp.RunResponse(navigationContext, chromedp.Navigate(o.Requests[0].URL))
+	navigation, err := initialResponse(navigationContext, o, false)
 	if err == nil && navigation == nil && retry {
 		// A URL with a fragment may yield a same-document transition, without
 		// an HTTP request. Reload it without stripping the original fragment.
@@ -82,7 +82,7 @@ func navigateOnce(ctx context.Context, o Operation, retry bool) (*documentWatche
 		if !sameNavigationURL(frame.URL+frame.URLFragment, o.Requests[0].URL) {
 			return nil, Result{}, errors.New("initial navigation changed URL before retry")
 		}
-		navigation, err = chromedp.RunResponse(navigationContext, chromedp.Reload())
+		navigation, err = initialResponse(navigationContext, o, true)
 	}
 	if navigationContext.Err() != nil {
 		err = navigationContext.Err()

@@ -16,6 +16,7 @@ Start Hobot with the [quick start](../README.md#quick-start-with-docker). Run re
 | [Request a pass through a configured FlareSolverr](cloudflare/) | [JSON](cloudflare/request.json) |
 | [Extract fields from an HTTP JSON response](http-json/) | [JSON](http-json/request.json) |
 | [Extract JSON values from a page element](embedded-json/) | [JSON](embedded-json/request.json) |
+| [Read initial DOM while an image hangs](browser-readiness/) | Executable loopback fixture |
 | [Capture an Ajax response while running Chromium steps](ajax-capture/) | [JSON](ajax-capture/request.json) |
 
 See the [result contract](../SCENARIOS.md#result-contract) for response fields and limits, and [the HTTP API](../README.md#http-api) for operation options.

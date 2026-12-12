@@ -17,12 +17,18 @@ import (
 )
 
 func TestBrowserExplicitNavigationErrors(t *testing.T) {
+	for _, waitUntil := range []string{"load", "domcontentloaded"} {
+		t.Run(waitUntil, func(t *testing.T) { testBrowserExplicitNavigationErrors(t, waitUntil) })
+	}
+}
+
+func testBrowserExplicitNavigationErrors(t *testing.T, waitUntil string) {
 	browser := NewBrowserFetcher(browserExecutable(t), false)
 	defer browser.Close()
 	warm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "warm") }))
 	defer warm.Close()
 	handler := &FetchHandler{Browser: browser}
-	decodeResult(t, postOperation(t, handler, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q}}`, warm.URL)))
+	decodeResult(t, postOperation(t, handler, fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","timeout_ms":30000,"request":{"url":%q}}`, warm.URL)))
 	for _, failure := range []string{"timeout", "omitted", "empty", "wrong class", "committed", "redirect", "forbidden", "challenge"} {
 		t.Run(failure, func(t *testing.T) {
 			var navigations, actions, active, overlaps atomic.Int32
@@ -87,7 +93,7 @@ func TestBrowserExplicitNavigationErrors(t *testing.T) {
 			case "wrong class":
 				option = `,"errors":["transport"]`
 			}
-			response := postOperation(t, handler, fmt.Sprintf(`{"mode":"browser","request":{"url":%q},"retry_policy":{"attempts":2,"backoff_ms":50,"statuses":[]%s},"attempt_timeout_ms":500,"overall_timeout_ms":5000,"steps":[{"action":"click","selector":"#go","wait_for_response":{"method":"POST","url":%q,"save_as":"action"}}],"result":{"type":"response_body","from":"action"}}`, upstream.URL+"/start", option, upstream.URL+"/action"))
+			response := postOperation(t, handler, fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","request":{"url":%q},"retry_policy":{"attempts":2,"backoff_ms":50,"statuses":[]%s},"attempt_timeout_ms":500,"overall_timeout_ms":5000,"steps":[{"action":"click","selector":"#go","wait_for_response":{"method":"POST","url":%q,"save_as":"action"}}],"result":{"type":"response_body","from":"action"}}`, upstream.URL+"/start", option, upstream.URL+"/action"))
 			want := int32(1)
 			if failure == "timeout" || failure == "transport" {
 				want = 2
@@ -131,6 +137,12 @@ func TestBrowserExplicitErrorsDoNotReplayStepsOrExtraction(t *testing.T) {
 // A server closing a fresh GET can trigger Chromium's own transparent retry.
 // Fetch.failRequest instead gives exactly one terminal CDP failure per Navigate.
 func TestBrowserExplicitTransportFailures(t *testing.T) {
+	for _, waitUntil := range []string{"load", "domcontentloaded"} {
+		t.Run(waitUntil, func(t *testing.T) { testBrowserExplicitTransportFailures(t, waitUntil) })
+	}
+}
+
+func testBrowserExplicitTransportFailures(t *testing.T, waitUntil string) {
 	browser := NewBrowserFetcher(browserExecutable(t), false)
 	defer browser.Close()
 	parent, err := browser.browserContext(t.Context())
@@ -186,7 +198,7 @@ func TestBrowserExplicitTransportFailures(t *testing.T) {
 			if _, err := chromedp.Call(ctx, fetch.Enable, fetch.EnableParams{Patterns: []*fetch.RequestPattern{{URLPattern: upstream.URL + "/*", ResourceType: network.ResourceTypeDocument}}}); err != nil {
 				t.Fatal(err)
 			}
-			operation, err := decodeOperation(strings.NewReader(fmt.Sprintf(`{"mode":"browser","request":{"url":%q},"retry_policy":{"attempts":2,"backoff_ms":1,"statuses":[],"errors":[%q]},"result":{"type":"text","selector":"h1"}}`, upstream.URL+"/start", test.kind)))
+			operation, err := decodeOperation(strings.NewReader(fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","request":{"url":%q},"retry_policy":{"attempts":2,"backoff_ms":1,"statuses":[],"errors":[%q]},"result":{"type":"text","selector":"h1"}}`, upstream.URL+"/start", test.kind)))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -31,6 +31,25 @@ See [the example](examples/proxy-routing/).
 
 See [the example](examples/request-headers/).
 
+## Read initial HTML before a slow image finishes
+
+Use `"wait_until":"domcontentloaded"` on a browser Operation when the required
+fields are available after parsing and DOMContentLoaded handlers. Omit it or use
+`"load"` for the compatible default. [The executable loopback fixture](examples/browser-readiness/)
+compares both modes with an image that never completes
+
+```json
+{"mode":"browser","wait_until":"domcontentloaded","timeout_ms":40000,"request":{"url":"http://127.0.0.1:8081/card"},"result":{"type":"html"}}
+```
+
+The option selects only initial main-document readiness. For later asynchronous
+fields, explicitly wait for a suitable element. Do not emulate readiness with a
+short timeout or retries after commit. `attempt_timeout_ms` with `retry_policy`
+ends at the selected event; the whole-operation deadline remains active during
+steps and extraction. Status/headers retain document or captured-response
+attribution, and 401/403/challenge remain terminal. Diagnose browser plans and
+exported Operations preserve the option, while diagnostic retries stay forbidden
+
 ## Download bytes without saving an error page
 
 See [the example](examples/binary-download/).

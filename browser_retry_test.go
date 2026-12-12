@@ -14,11 +14,17 @@ import (
 )
 
 func TestBrowserInitialNavigationPolicy(t *testing.T) {
+	for _, waitUntil := range []string{"load", "domcontentloaded"} {
+		t.Run(waitUntil, func(t *testing.T) { testBrowserInitialNavigationPolicy(t, waitUntil) })
+	}
+}
+
+func testBrowserInitialNavigationPolicy(t *testing.T, waitUntil string) {
 	browser := NewBrowserFetcher(browserExecutable(t), false)
 	defer browser.Close()
 	warm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "Ready") }))
 	defer warm.Close()
-	decodeResult(t, postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q}}`, warm.URL)))
+	decodeResult(t, postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","timeout_ms":30000,"request":{"url":%q}}`, warm.URL)))
 	for _, test := range []struct {
 		name                        string
 		status                      int
@@ -82,7 +88,7 @@ func TestBrowserInitialNavigationPolicy(t *testing.T) {
 				fields += "," + fmt.Sprintf(test.result, upstream.URL)
 			}
 			started := time.Now()
-			response := postOperation(t, handler, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q}%s}`, upstream.URL+"/start", fields))
+			response := postOperation(t, handler, fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","timeout_ms":30000,"request":{"url":%q}%s}`, upstream.URL+"/start", fields))
 			result := decodeResult(t, response)
 			if navigations.Load() != test.wantNavigations || clicks.Load() != test.wantClicks || result.Status != test.wantStatus {
 				t.Fatalf("navigations=%d clicks=%d result=%+v", navigations.Load(), clicks.Load(), result)
@@ -107,11 +113,17 @@ func TestBrowserInitialNavigationPolicy(t *testing.T) {
 }
 
 func TestBrowserPolicyNeverReplaysAfterNavigation(t *testing.T) {
+	for _, waitUntil := range []string{"load", "domcontentloaded"} {
+		t.Run(waitUntil, func(t *testing.T) { testBrowserPolicyNeverReplaysAfterNavigation(t, waitUntil) })
+	}
+}
+
+func testBrowserPolicyNeverReplaysAfterNavigation(t *testing.T, waitUntil string) {
 	browser := NewBrowserFetcher(browserExecutable(t), false)
 	defer browser.Close()
 	warm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "Ready") }))
 	defer warm.Close()
-	decodeResult(t, postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q}}`, warm.URL)))
+	decodeResult(t, postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","timeout_ms":30000,"request":{"url":%q}}`, warm.URL)))
 	for _, fields := range []string{
 		`"steps":[{"action":"click","selector":"#missing"}]`,
 		`"result":{"type":"text","selector":"#missing"}`,
@@ -126,7 +138,7 @@ func TestBrowserPolicyNeverReplaysAfterNavigation(t *testing.T) {
 				_, _ = io.WriteString(w, "<p>Ready</p>")
 			}))
 			defer upstream.Close()
-			response := postOperation(t, &FetchHandler{Browser: retryFetcher{next: browser}}, fmt.Sprintf(`{"mode":"browser","overall_timeout_ms":2000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1},%s}`, upstream.URL+"/start", fields))
+			response := postOperation(t, &FetchHandler{Browser: retryFetcher{next: browser}}, fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","overall_timeout_ms":2000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1},%s}`, upstream.URL+"/start", fields))
 			if response.Code != 504 || calls.Load() != 1 {
 				t.Fatalf("api=%d navigations=%d body=%s", response.Code, calls.Load(), response.Body)
 			}
@@ -192,6 +204,12 @@ func TestBrowserPolicyCancellationBeforeNavigation(t *testing.T) {
 }
 
 func TestBrowserPolicyDoesNotReplayForeignRedirect(t *testing.T) {
+	for _, waitUntil := range []string{"load", "domcontentloaded"} {
+		t.Run(waitUntil, func(t *testing.T) { testBrowserPolicyDoesNotReplayForeignRedirect(t, waitUntil) })
+	}
+}
+
+func testBrowserPolicyDoesNotReplayForeignRedirect(t *testing.T, waitUntil string) {
 	browser := NewBrowserFetcher(browserExecutable(t), false)
 	defer browser.Close()
 	var starts, finals atomic.Int32
@@ -212,7 +230,7 @@ func TestBrowserPolicyDoesNotReplayForeignRedirect(t *testing.T) {
 		http.Redirect(w, r, foreign, http.StatusFound)
 	}))
 	defer source.Close()
-	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1}}`, source.URL+"/start"))
+	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","timeout_ms":30000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1}}`, source.URL+"/start"))
 	result := decodeResult(t, response)
 	if result.Status != 503 || starts.Load() != 1 || finals.Load() != 1 {
 		t.Fatalf("starts=%d finals=%d result=%+v", starts.Load(), finals.Load(), result)
@@ -220,6 +238,12 @@ func TestBrowserPolicyDoesNotReplayForeignRedirect(t *testing.T) {
 }
 
 func TestBrowserPolicyRepeatsDocumentWithFragment(t *testing.T) {
+	for _, waitUntil := range []string{"load", "domcontentloaded"} {
+		t.Run(waitUntil, func(t *testing.T) { testBrowserPolicyRepeatsDocumentWithFragment(t, waitUntil) })
+	}
+}
+
+func testBrowserPolicyRepeatsDocumentWithFragment(t *testing.T, waitUntil string) {
 	browser := NewBrowserFetcher(browserExecutable(t), false)
 	defer browser.Close()
 	var calls atomic.Int32
@@ -238,7 +262,7 @@ func TestBrowserPolicyRepeatsDocumentWithFragment(t *testing.T) {
 		_, _ = io.WriteString(w, `<p id="fragment"></p><script>document.querySelector('#fragment').textContent=location.hash</script>`)
 	}))
 	defer upstream.Close()
-	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1},"result":{"type":"text","selector":"#fragment"}}`, upstream.URL+"/start#anchor"))
+	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","timeout_ms":30000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":1},"result":{"type":"text","selector":"#fragment"}}`, upstream.URL+"/start#anchor"))
 	result := decodeResult(t, response)
 	if result.Status != 200 || result.Body != "#anchor" || calls.Load() != 2 {
 		t.Fatalf("calls=%d result=%+v", calls.Load(), result)
@@ -246,6 +270,12 @@ func TestBrowserPolicyRepeatsDocumentWithFragment(t *testing.T) {
 }
 
 func TestBrowserPolicyDoesNotReloadChangedDocument(t *testing.T) {
+	for _, waitUntil := range []string{"load", "domcontentloaded"} {
+		t.Run(waitUntil, func(t *testing.T) { testBrowserPolicyDoesNotReloadChangedDocument(t, waitUntil) })
+	}
+}
+
+func testBrowserPolicyDoesNotReloadChangedDocument(t *testing.T, waitUntil string) {
 	browser := NewBrowserFetcher(browserExecutable(t), false)
 	defer browser.Close()
 	var starts, others atomic.Int32
@@ -264,7 +294,7 @@ func TestBrowserPolicyDoesNotReloadChangedDocument(t *testing.T) {
 		}
 	}))
 	defer upstream.Close()
-	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","timeout_ms":30000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":50}}`, upstream.URL+"/start#anchor"))
+	response := postOperation(t, &FetchHandler{Browser: browser}, fmt.Sprintf(`{"mode":"browser","wait_until":"`+waitUntil+`","timeout_ms":30000,"request":{"url":%q},"retry_policy":{"attempts":3,"backoff_ms":50}}`, upstream.URL+"/start#anchor"))
 	if response.Code != 502 || starts.Load() != 1 || others.Load() != 0 {
 		t.Fatalf("api=%d starts=%d others=%d body=%s", response.Code, starts.Load(), others.Load(), response.Body)
 	}
