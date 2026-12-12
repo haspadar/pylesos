@@ -1,0 +1,7 @@
+{
+  "mode": "plain",
+  "proxy": "east",
+  "request": {
+    "url": "https://example.invalid/catalog"
+  }
+}

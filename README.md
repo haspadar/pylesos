@@ -1,12 +1,10 @@
 # Hobot
 
+[Quick start](#quick-start-with-docker) · [Examples](examples/) · [HTTP API](#http-api) · [Documentation](#documentation) · [Checks](#checks)
+
 Hobot is a self-hosted HTTP API for fetching pages, chaining HTTP requests with shared cookies, and running scripted Chromium workflows.
 
 Use `plain` for HTTP requests and `browser` when you need JavaScript, page interaction, selected text, or a captured AJAX response.
-
-## Start here for agents
-
-Read [SCENARIOS.md](SCENARIOS.md) before building a request or integrating Hobot. It shows how to select JSON fields, run browser clicks and waits, capture AJAX responses, set request headers, download binary files, and [send concurrent requests through proxy pools](SCENARIOS.md#use-proxies-and-run-operations-concurrently).
 
 ## Quick start with Docker
 
@@ -88,98 +86,21 @@ For `docker run`, append `serve --addr 0.0.0.0:3030 --allow-wildcard --host-conc
 
 The standalone command `go run . fetch <url>` makes a direct GET and writes the response body to stdout.
 
-## Recipes
+<a id="recipes"></a>
+<a id="set-request-headers"></a>
+<a id="ordered-http-requests"></a>
+<a id="click-and-capture-an-ajax-response"></a>
+<a id="multiple-results-and-json-fields"></a>
 
-### Set request headers
+## Examples
 
-Headers for the target belong inside `request.headers`; the outer curl header describes the API request. Replace the documentation-only URL with an authorized endpoint:
+Browse the [example catalog](examples/) for request files and commands:
 
-```sh
-curl -sS --fail-with-body http://127.0.0.1:3030/fetch \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "mode": "plain",
-    "request": {
-      "url": "https://api.example.invalid/catalog",
-      "headers": {
-        "User-Agent": "CatalogClient/1.0",
-        "Accept": "application/json",
-        "X-Trace-Id": "catalog"
-      }
-    }
-  }'
-```
-
-Plain mode accepts arbitrary valid string-valued headers, including `User-Agent`, `Accept` and application headers. Header names are case-insensitive. Go owns transport framing; this is not a raw wire-header API. No donor-facing identity is chosen for the caller: set the desired User-Agent explicitly. Across an origin change (scheme, hostname or effective port), supplied headers are stripped, including custom API keys, cookies and User-Agent. Same-origin redirects retain them. A cross-origin redirect that would resend a body is returned without following it.
-
-Browser mode accepts only `Accept`, `Accept-Language` and `User-Agent`; `Cookie`, `Authorization` and arbitrary application headers are rejected. User-Agent applies to HTTP requests and `navigator.userAgent` within the operation and does not persist to the next operation. An omitted or explicitly empty User-Agent uses the Chromium default. Browser header keys that differ only by case are rejected as duplicates. It does not configure User-Agent Client Hints or `navigator.platform`. The other two headers use Chromium extra headers for the page and its requests, including other origins; Chromium can replace them for particular request types. In the local Chromium fixture, navigation uses Chromium's own Accept while page `fetch` uses the supplied Accept. Use plain mode when the exact Accept value is required at an HTTP endpoint. Browser cookies come from the isolated page context, with no caller-supplied cookie header API.
-
-The API's HTTP status describes the service. HTTP 200 with `{"status":403,...}` means the target answered 403; service HTTP 400/502/503 with `{"error":"..."}` means the operation failed. Check both layers before parsing or saving `body`. See the [binary decoding example and agent scenarios](SCENARIOS.md#download-bytes-without-saving-an-error-page).
-
-### Ordered HTTP requests
-
-Plain mode accepts one request or a chain. Requests in a chain run in order and share cookies; the result describes the final response. Replace the `.invalid` URLs and payload with endpoints you are authorized to call:
-
-```sh
-curl -sS http://127.0.0.1:3030/fetch \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "requests": [
-      {"url": "https://api.example.invalid/session"},
-      {"method": "POST", "url": "https://api.example.invalid/items", "body": {"page": 2}}
-    ]
-  }'
-```
-
-### Binary HTTP responses
-
-For files or other arbitrary bytes, set `body_encoding` to `base64` on a plain operation:
-
-```json
-{"body_encoding":"base64","request":{"url":"https://files.example.invalid/photo"}}
-```
-
-The single result includes `"body_encoding":"base64"`, and `body` contains standard padded base64. Decode it to recover the exact response bytes, including invalid UTF-8. For example, bytes `ff d8 ff` produce `"body":"/9j/"`. The option also applies to the final response of a `requests` chain, upstream HTTP errors, and empty bodies. The final plain/base64 response defaults to a 100 MiB (104857600 byte) server-side source-body limit, checked before encoding and after Go's automatic HTTP decompression. Chunked responses without Content-Length are bounded too. An oversized body returns service HTTP 502 with only an `error`, never partial base64. HTTP transport decompression otherwise follows Go's normal behavior.
-
-Configure the byte limit with `go run . serve --plain-base64-limit 104857600`, or `HOBOT_PLAIN_BASE64_LIMIT=104857600 docker compose up --build -d`. For `docker run`, append `serve --addr 0.0.0.0:3030 --allow-wildcard --plain-base64-limit 104857600` after the image name. It must be a positive integer below MaxInt64; invalid values fail startup. API callers cannot set or raise this limit. Intermediate chain responses and ordinary text responses keep their 4 MiB limit; JSON extraction and browser limits are unchanged.
-
-Base64 uses `4 * ceil(bytes / 3)` characters, about 4/3 of the source size: 100 MiB becomes 139810136 characters (about 133.33 MiB), plus the JSON envelope. Size client response buffers and reverse-proxy limits accordingly. Bodies are buffered before encoding and JSON serialization, so peak process memory is higher than source plus encoded size, including transient read/encoding buffers and garbage collection. Twenty simultaneous 100 MiB bodies alone total 1.95 GiB raw plus 2.60 GiB encoded; temporary copies and JSON buffers can take the process well above 4.56 GiB. The existing per-host default of 20 is not a global memory budget: other hosts have independent slots, and serialization may outlive a host slot. Use the existing `--host-concurrency` / `HOBOT_HOST_CONCURRENCY` and caller concurrency controls to fit available memory; the 100 MiB default does not guarantee twenty maximum-sized downloads fit a small machine.
-
-Omitting the option or setting it to an empty string preserves the existing text response and omits the response marker. Unsupported encodings and combinations with browser mode or named `results` return HTTP 400.
-
-### Click and capture an AJAX response
-
-Replace the URL, CSS selector, method, and exact response URL with values from your page. The response wait is registered before the click:
-
-```sh
-curl -sS http://127.0.0.1:3030/fetch \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "mode": "browser",
-    "request": {"url": "https://site.example.invalid/catalog"},
-    "steps": [{
-      "action": "click",
-      "selector": "button.load-more",
-      "wait_for_response": {
-        "method": "GET",
-        "url": "https://site.example.invalid/api/items?page=2",
-        "save_as": "items"
-      }
-    }],
-    "result": {"type": "response_body", "from": "items"},
-    "timeout_ms": 15000
-  }'
-```
-
-To check the recipe locally without an external site, run the browser integration test that exercises the same click-and-capture behavior:
-
-```sh
-HOBOT_REQUIRE_CHROME=1 go test -v -run '^TestBrowserRunsClickAndReturnsAjaxBody$' .
-```
-
-### Multiple results and JSON fields
-
-Use `results` to return several values from one operation. Select page HTML or text, captured response bodies, or typed JSON values from an HTTP response, an Ajax response, or data embedded in a page. See [scenario examples and the result contract](SCENARIOS.md).
+- [Ordered HTTP requests](examples/http-chain/) with shared cookies and [custom target headers](examples/request-headers/)
+- [Chromium click and AJAX capture](examples/ajax-capture/) and [JSON embedded in a page](examples/embedded-json/)
+- [Fields from an HTTP JSON endpoint](examples/http-json/)
+- [Parallel operations through proxies](examples/proxy-routing/) and [binary downloads](examples/binary-download/)
+- [FlareSolverr integration](examples/cloudflare/)
 
 ## HTTP API
 
@@ -203,22 +124,27 @@ A single-result fetch returns JSON with the upstream `status`, `headers` (header
 
 Limits: request JSON 1 MiB; ordinary response body or extracted results 4 MiB; final plain/base64 source body 100 MiB by default (server configurable); HTTP and embedded JSON sources up to 16 MiB when extracting values; browser scenario 16 steps; CSS selector 1024 characters; saved response name 64 characters. Chromium defaults to one simultaneous scenario. Browser requests beyond its configured capacity receive HTTP 503.
 
+### Binary HTTP responses
+
+For files or other arbitrary bytes, set `body_encoding` to `base64` on a plain operation:
+
+[Example request and PHP client](examples/binary-download/).
+
+The single result includes `"body_encoding":"base64"`, and `body` contains standard padded base64. Decode it to recover the exact response bytes, including invalid UTF-8. For example, bytes `ff d8 ff` produce `"body":"/9j/"`. The option also applies to the final response of a `requests` chain, upstream HTTP errors, and empty bodies. The final plain/base64 response defaults to a 100 MiB (104857600 byte) server-side source-body limit, checked before encoding and after Go's automatic HTTP decompression. Chunked responses without Content-Length are bounded too. An oversized body returns service HTTP 502 with only an `error`, never partial base64. HTTP transport decompression otherwise follows Go's normal behavior.
+
+Configure the byte limit with `go run . serve --plain-base64-limit 104857600`, or `HOBOT_PLAIN_BASE64_LIMIT=104857600 docker compose up --build -d`. For `docker run`, append `serve --addr 0.0.0.0:3030 --allow-wildcard --plain-base64-limit 104857600` after the image name. It must be a positive integer below MaxInt64; invalid values fail startup. API callers cannot set or raise this limit. Intermediate chain responses and ordinary text responses keep their 4 MiB limit; JSON extraction and browser limits are unchanged.
+
+Base64 uses `4 * ceil(bytes / 3)` characters, about 4/3 of the source size: 100 MiB becomes 139810136 characters (about 133.33 MiB), plus the JSON envelope. Size client response buffers and reverse-proxy limits accordingly. Bodies are buffered before encoding and JSON serialization, so peak process memory is higher than source plus encoded size, including transient read/encoding buffers and garbage collection. Twenty simultaneous 100 MiB bodies alone total 1.95 GiB raw plus 2.60 GiB encoded; temporary copies and JSON buffers can take the process well above 4.56 GiB. The existing per-host default of 20 is not a global memory budget: other hosts have independent slots, and serialization may outlive a host slot. Use the existing `--host-concurrency` / `HOBOT_HOST_CONCURRENCY` and caller concurrency controls to fit available memory; the 100 MiB default does not guarantee twenty maximum-sized downloads fit a small machine.
+
+Omitting the option or setting it to an empty string preserves the existing text response and omits the response marker. Unsupported encodings and combinations with browser mode or named `results` return HTTP 400.
+
 ### Proxy routes and concurrency
 
-Start the server with `hobot serve --proxy-config /path/to/proxies.json`:
+See the [example proxy config](examples/proxy-routing/proxies.json). Update the
+endpoint addresses for your environment and start the server:
 
-```json
-{
-  "max_concurrency": 4,
-  "browser_concurrency": 2,
-  "proxies": {
-    "east": "http://127.0.0.1:8081",
-    "west": "socks5://127.0.0.1:1082"
-  },
-  "pools": {
-    "outbound": ["east", "west"]
-  }
-}
+```sh
+hobot serve --proxy-config examples/proxy-routing/proxies.json
 ```
 
 Set `"proxy": "east"` in a `plain` or `browser` operation to use a named endpoint or
@@ -281,6 +207,16 @@ go run . serve --addr 192.0.2.10:3030
 ```
 
 Unspecified addresses require an explicit `--allow-wildcard` flag. The image uses it to accept traffic on the container interface; the Compose port mapping restricts host access to loopback. For container-to-container calls, attach only trusted services to the network. The API can make outbound requests on behalf of callers, so keep it off public and untrusted networks.
+
+## Documentation
+
+| Resource | Contents |
+| --- | --- |
+| [Examples](examples/) | Request files and commands for users and agents |
+| [HTTP API](#http-api) | Operation fields, service errors, and server limits |
+| [Result contract](SCENARIOS.md#result-contract) | Result shapes, JSON Pointer, and extraction limits |
+| [Network access](#network-access) | Binding and trusted clients |
+| [Architecture](#architecture) | Request handling and transport boundaries |
 
 ## Checks
 

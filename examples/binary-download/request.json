@@ -1,0 +1,11 @@
+{
+  "mode": "plain",
+  "body_encoding": "base64",
+  "request": {
+    "url": "https://files.example.invalid/photo",
+    "headers": {
+      "User-Agent": "MediaReader/1.0",
+      "Accept": "application/octet-stream"
+    }
+  }
+}

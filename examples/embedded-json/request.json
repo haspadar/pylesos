@@ -1,0 +1,16 @@
+{
+  "mode": "browser",
+  "request": {"url": "https://example.invalid/listings/42"},
+  "results": {
+    "listing": {
+      "type": "json_value",
+      "selector": "script#page-data",
+      "pointer": "/listing"
+    },
+    "price": {
+      "type": "json_value",
+      "selector": "script#page-data",
+      "pointer": "/listing/price"
+    }
+  }
+}

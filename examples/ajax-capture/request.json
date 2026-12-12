@@ -1,0 +1,25 @@
+{
+  "mode": "browser",
+  "request": {"url": "https://example.invalid/listings/42"},
+  "steps": [
+    {
+      "action": "click",
+      "selector": "button.show-phone",
+      "wait_for_response": {
+        "method": "POST",
+        "url": "https://example.invalid/api/listings/42/contact",
+        "save_as": "contact_response"
+      }
+    },
+    {"action": "wait_for", "selector": ".listing-details"}
+  ],
+  "results": {
+    "content": {"type": "html"},
+    "phone": {
+      "type": "json_value",
+      "from": "contact_response",
+      "pointer": "/contact/phone"
+    }
+  },
+  "timeout_ms": 15000
+}

@@ -1,0 +1,4 @@
+{
+  "request": {"url": "https://example.invalid/catalog", "cloudflare": true},
+  "timeout_ms": 120000
+}
